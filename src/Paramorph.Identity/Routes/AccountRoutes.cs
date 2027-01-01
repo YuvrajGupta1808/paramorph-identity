@@ -34,7 +34,7 @@ internal static class AccountRoutes
             : ApiProblem.RequestNotValid();
 
     private static async Task<Results<NoContent, ProblemHttpResult>> SetPasswordAsync(
-        PasswordResetRequest request, PasswordLinkService service)
+        PasswordResetRequest request, PasswordLinkService service, CancellationToken cancellationToken)
     {
         bool isComplete = EmailAddressReader.IsAddress(request.Email)
             && request.Password is not null && request.Token is not null;
@@ -43,8 +43,8 @@ internal static class AccountRoutes
             return ApiProblem.RequestNotValid();
         }
 
-        PasswordResetStatus status =
-            await service.SetPasswordAsync(request.Email!, request.Token!, request.Password!);
+        PasswordResetStatus status = await service.SetPasswordAsync(
+            request.Email!, request.Token!, request.Password!, cancellationToken);
         return status switch
         {
             PasswordResetStatus.LinkNotValid => ApiProblem.LinkNotValid(),

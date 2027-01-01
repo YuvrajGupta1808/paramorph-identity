@@ -30,6 +30,8 @@ internal sealed class TestServerHost : IAsyncDisposable
 
     internal ShiftedClock Clock => (ShiftedClock)Services.GetRequiredService<TimeProvider>();
 
+    internal FakeProviders Providers => Services.GetRequiredService<FakeProviders>();
+
     internal FakeMailbox Mailbox => (FakeMailbox)Services.GetRequiredService<IAccountEmailSender>();
 
     internal IServiceProvider Services => _server.Services;
@@ -68,11 +70,14 @@ internal sealed class TestServerHost : IAsyncDisposable
         {
             AppUrl = new Uri(AppOrigin),
             DatabaseConnection = connection,
+            GitHub = new ExternalProviderSettings("github-client", "test-secret-not-real"),
+            Google = new ExternalProviderSettings("google-client", "test-secret-not-real"),
             StaffContactEmail = StaffContactEmail,
         });
         builder.Services.Replace(ServiceDescriptor.Singleton<IAccountEmailSender, FakeMailbox>());
         builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider, ShiftedClock>());
         builder.Services.Replace(ServiceDescriptor.Scoped<IPasswordHasher<Account>, CountingPasswordHasher>());
+        FakeProviders.Use(builder.Services);
         configure?.Invoke(builder.Services);
         WebApplication server = builder.Build();
         server.Use((context, next) =>

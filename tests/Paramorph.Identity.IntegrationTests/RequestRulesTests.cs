@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Paramorph.Identity.IntegrationTests.Setup;
 using System.Net;
+using System.Text.Json;
 
 namespace Paramorph.Identity.IntegrationTests;
 
@@ -11,8 +12,10 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
     private static readonly string[] _openRoutes =
     [
         "DELETE /api/sessions/current",
+        "GET /api/external-sign-ins/result",
         "GET /api/sessions/current",
         "POST /api/accounts",
+        "POST /api/external-sign-ins",
         "POST /api/password-reset-links",
         "POST /api/password-resets",
         "POST /api/sessions",
@@ -31,7 +34,7 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
         {
             using HttpResponseMessage answer =
                 await visitor.SendAsync(ReadMethod(route), ReadPath(route), body: null, csrfToken);
-            Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
+            Assert.Equal("sign-in", ReadRefusal(answer, await ReadTextAsync(answer))[..7]);
         }
 
         Assert.Equal(_openRoutes, openRoutes.Order(StringComparer.Ordinal));
@@ -66,9 +69,7 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
             object? body = ReadMethod(route) == HttpMethod.Post ? new { email = "ada@example.invalid" } : null;
             using HttpResponseMessage answer =
                 await ada.SendAsync(ReadMethod(route), ReadPath(route), body, csrfToken, origin);
-            string text = await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-            Assert.Equal(HttpStatusCode.Forbidden, answer.StatusCode);
-            Assert.Contains("request-not-trusted", text, StringComparison.Ordinal);
+            Assert.Equal("request-not-trusted", ReadRefusal(answer, await ReadTextAsync(answer)));
         }
 
         Assert.Equal("ada@example.invalid", await ada.ReadSignedInEmailAsync());
@@ -122,7 +123,16 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
     private static HttpMethod ReadMethod(RouteEndpoint route) =>
         new(route.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods.Single());
 
-    private static string ReadPath(RouteEndpoint route) => route.RoutePattern.RawText!;
+    private static string ReadPath(RouteEndpoint route) =>
+        route.RoutePattern.RawText!.Replace("{provider}", "google", StringComparison.Ordinal);
+
+    // A route in the small window sends it to the closing page. Every other route answers with a code.
+    private static string ReadRefusal(HttpResponseMessage answer, string text) => answer.Headers.Location is null
+        ? JsonDocument.Parse(text).RootElement.GetProperty("code").GetString()!
+        : TestBrowser.ReadResult(answer.Headers.Location);
+
+    private static Task<string> ReadTextAsync(HttpResponseMessage answer) =>
+        answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
     private static IEnumerable<RouteEndpoint> ReadRoutes(TestServerHost server) =>
         server.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>();

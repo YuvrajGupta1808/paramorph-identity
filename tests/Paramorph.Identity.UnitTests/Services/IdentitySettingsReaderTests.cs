@@ -43,6 +43,10 @@ public sealed class IdentitySettingsReaderTests
     [InlineData("PARAMORPH_DATABASE_CONNECTION")]
     [InlineData("PARAMORPH_EMAIL_API_KEY")]
     [InlineData("PARAMORPH_EMAIL_FROM")]
+    [InlineData("PARAMORPH_GITHUB_CLIENT_ID")]
+    [InlineData("PARAMORPH_GITHUB_CLIENT_SECRET")]
+    [InlineData("PARAMORPH_GOOGLE_CLIENT_ID")]
+    [InlineData("PARAMORPH_GOOGLE_CLIENT_SECRET")]
     [InlineData("PARAMORPH_KEY_CERTIFICATE")]
     [InlineData("PARAMORPH_STAFF_CONTACT_EMAIL")]
     public void Read_NamesTheSetting_WhenItIsMissing(string name)
@@ -57,16 +61,22 @@ public sealed class IdentitySettingsReaderTests
     }
 
     [Fact]
-    public void Read_NeedsNoEmailServiceAndNoCertificate_OnOneComputer()
+    public void Read_NeedsNoOutsideServiceAndNoCertificate_OnOneComputer()
     {
         Dictionary<string, string?> values = CreateValues();
         values.Remove("PARAMORPH_EMAIL_API_KEY");
         values.Remove("PARAMORPH_EMAIL_FROM");
+        values.Remove("PARAMORPH_GITHUB_CLIENT_ID");
+        values.Remove("PARAMORPH_GITHUB_CLIENT_SECRET");
+        values.Remove("PARAMORPH_GOOGLE_CLIENT_ID");
+        values.Remove("PARAMORPH_GOOGLE_CLIENT_SECRET");
         values.Remove("PARAMORPH_KEY_CERTIFICATE");
 
         IdentitySettings settings = Read(values, isDevelopment: true);
 
         Assert.Null(settings.EmailService);
+        Assert.Null(settings.GitHub);
+        Assert.Null(settings.Google);
         Assert.Null(settings.KeyCertificate);
     }
 
@@ -75,7 +85,7 @@ public sealed class IdentitySettingsReaderTests
     {
         IdentitySettings settings = Read(CreateValues(), isDevelopment: false);
 
-        string text = $"{settings} {settings.EmailService}";
+        string text = $"{settings} {settings.EmailService} {settings.GitHub} {settings.Google}";
 
         Assert.DoesNotContain("not-real", text, StringComparison.Ordinal);
     }
@@ -95,6 +105,10 @@ public sealed class IdentitySettingsReaderTests
         ["PARAMORPH_DATABASE_CONNECTION"] = "Host=database.example.invalid;Password=test-password-not-real",
         ["PARAMORPH_EMAIL_API_KEY"] = "test-key-not-real",
         ["PARAMORPH_EMAIL_FROM"] = "hello@example.invalid",
+        ["PARAMORPH_GITHUB_CLIENT_ID"] = "github-client",
+        ["PARAMORPH_GITHUB_CLIENT_SECRET"] = "test-secret-not-real",
+        ["PARAMORPH_GOOGLE_CLIENT_ID"] = "google-client",
+        ["PARAMORPH_GOOGLE_CLIENT_SECRET"] = "test-secret-not-real",
         ["PARAMORPH_KEY_CERTIFICATE"] = CreateCertificatePem(),
         ["PARAMORPH_STAFF_CONTACT_EMAIL"] = "staff@example.invalid",
     };

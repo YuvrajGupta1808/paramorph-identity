@@ -151,6 +151,7 @@ public sealed class SignUpTests(DatabaseFixture fixture)
             TestAccounts.Email, server.Mailbox.ReadNewestToken(), NewPassword);
 
         Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        Assert.Contains("has a new password", server.Mailbox.Emails.Last().Text, StringComparison.Ordinal);
         Assert.Equal(TestAccounts.Email, await browser.ReadSignedInEmailAsync());
         Assert.Null(await otherBrowser.ReadSignedInEmailAsync());
         using HttpResponseMessage oldPassword =

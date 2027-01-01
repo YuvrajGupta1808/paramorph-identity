@@ -14,6 +14,12 @@ public sealed record IdentitySettings
     /// <summary>The email service, or null on one computer, where emails go to the log.</summary>
     public EmailServiceSettings? EmailService { get; init; }
 
+    /// <summary>The registration at GitHub, or null on one computer, where this way in is then not offered.</summary>
+    public ExternalProviderSettings? GitHub { get; init; }
+
+    /// <summary>The registration at Google, or null on one computer, where this way in is then not offered.</summary>
+    public ExternalProviderSettings? Google { get; init; }
+
     /// <summary>Seals the keys for cookies and links, or null on one computer.</summary>
     public X509Certificate2? KeyCertificate { get; init; }
 

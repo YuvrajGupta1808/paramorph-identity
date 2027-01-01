@@ -26,6 +26,26 @@ internal sealed class AccountEmailWriter(IdentitySettings settings)
         If this was not you, you do not have to do anything.
         """);
 
+    /// <summary>Tells the owner that Google or GitHub was connected.</summary>
+    /// <param name="account">The account.</param>
+    /// <param name="provider">The name of the provider.</param>
+    /// <returns>The email.</returns>
+    internal AccountEmail WriteLoginConnected(Account account, string provider) => WriteWarning(
+        account, $"A {provider} account can now sign in to your Paramorph Studio account.");
+
+    /// <summary>Tells the owner that Google or GitHub was removed.</summary>
+    /// <param name="account">The account.</param>
+    /// <param name="provider">The name of the provider.</param>
+    /// <returns>The email.</returns>
+    internal AccountEmail WriteLoginRemoved(Account account, string provider) => WriteWarning(
+        account, $"The {provider} account can no longer sign in to your Paramorph Studio account.");
+
+    /// <summary>Tells the owner that there is a new password.</summary>
+    /// <param name="account">The account.</param>
+    /// <returns>The email.</returns>
+    internal AccountEmail WriteNewPassword(Account account) => WriteWarning(
+        account, "Your Paramorph Studio account has a new password, and was signed out in all other browsers.");
+
     /// <summary>Writes the email with the link for a new password.</summary>
     /// <param name="account">The account.</param>
     /// <param name="token">The secret of the link.</param>
@@ -61,6 +81,16 @@ internal sealed class AccountEmailWriter(IdentitySettings settings)
 
     private static string ReadAddress(Account account) =>
         account.Email ?? throw new InvalidOperationException($"Account {account.Id} has no address.");
+
+    private AccountEmail WriteWarning(Account account, string news) => Write(
+        account,
+        "Your Paramorph Studio account was changed",
+        $"""
+        {news}
+
+        If this was you, you do not have to do anything. If not, open {settings.AppUrl}, press "Sign in" and then
+        "Forgot password?", and choose a new password. Or write to {settings.StaffContactEmail}.
+        """);
 
     // A browser sends nothing after the # to any server, so the secret stays out of every server's log.
     private string WriteLink(Account account, string token) =>

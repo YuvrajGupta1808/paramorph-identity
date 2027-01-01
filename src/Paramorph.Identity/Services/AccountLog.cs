@@ -14,6 +14,15 @@ internal static partial class AccountLog
     [LoggerMessage(LogLevel.Information, "Email to {Address} (only on one computer): {Subject}\n{Text}")]
     internal static partial void EmailWritten(this ILogger logger, string address, string subject, string text);
 
+    [LoggerMessage(LogLevel.Warning, "The sign-in with {Provider} failed: {Reason}")]
+    internal static partial void ExternalSignInFailed(this ILogger logger, string provider, string reason);
+
+    [LoggerMessage(LogLevel.Information, "Account {AccountId} connected {Provider}")]
+    internal static partial void LoginConnected(this ILogger logger, Guid accountId, string provider);
+
+    [LoggerMessage(LogLevel.Information, "Account {AccountId} removed {Provider}")]
+    internal static partial void LoginRemoved(this ILogger logger, Guid accountId, string provider);
+
     [LoggerMessage(LogLevel.Information, "Account {AccountId} chose a new password")]
     internal static partial void PasswordSet(this ILogger logger, Guid accountId);
 

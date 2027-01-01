@@ -63,14 +63,18 @@ internal sealed class PasswordLinkService(
     /// <param name="email">The address from the link.</param>
     /// <param name="token">The secret from the link.</param>
     /// <param name="password">The password the person chose.</param>
+    /// <param name="cancellationToken">Ends the sending of the email that tells about it.</param>
     /// <returns>Whether the password is set.</returns>
-    internal async Task<PasswordResetStatus> SetPasswordAsync(string email, string token, string password)
+    internal async Task<PasswordResetStatus> SetPasswordAsync(
+        string email, string token, string password, CancellationToken cancellationToken)
     {
         Account? account = await userManager.FindByEmailAsync(email);
         if (account is null)
         {
             return PasswordResetStatus.LinkNotValid;
         }
+
+        bool isFirstSignIn = !account.EmailConfirmed;
 
         // Identity saves these three together with the password, and nothing when the link or password is refused.
         account.AccessFailedCount = 0;
@@ -84,6 +88,11 @@ internal sealed class PasswordLinkService(
 
         logger.PasswordSet(account.Id);
         await signInManager.SignInAsync(account, isPersistent: true);
+        if (!isFirstSignIn)
+        {
+            await emailSender.SendAsync(emailWriter.WriteNewPassword(account), cancellationToken);
+        }
+
         return PasswordResetStatus.PasswordSet;
     }
 
@@ -107,14 +116,7 @@ internal sealed class PasswordLinkService(
             return knownAccount;
         }
 
-        Guid accountId = Guid.CreateVersion7();
-        Account newAccount = new()
-        {
-            CreatedAt = timeProvider.GetUtcNow(),
-            Email = email,
-            Id = accountId,
-            UserName = accountId.ToString(),
-        };
+        Account newAccount = Account.Create(email, timeProvider.GetUtcNow());
         if (await accountRepository.TryCreateAsync(newAccount))
         {
             return newAccount;

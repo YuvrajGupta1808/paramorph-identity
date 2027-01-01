@@ -14,6 +14,10 @@ public sealed class IdentitySettingsReader
     private const string DatabaseConnectionName = "PARAMORPH_DATABASE_CONNECTION";
     private const string EmailApiKeyName = "PARAMORPH_EMAIL_API_KEY";
     private const string EmailFromName = "PARAMORPH_EMAIL_FROM";
+    private const string GitHubClientIdName = "PARAMORPH_GITHUB_CLIENT_ID";
+    private const string GitHubClientSecretName = "PARAMORPH_GITHUB_CLIENT_SECRET";
+    private const string GoogleClientIdName = "PARAMORPH_GOOGLE_CLIENT_ID";
+    private const string GoogleClientSecretName = "PARAMORPH_GOOGLE_CLIENT_SECRET";
     private const string KeyCertificateName = "PARAMORPH_KEY_CERTIFICATE";
     private const string StaffContactEmailName = "PARAMORPH_STAFF_CONTACT_EMAIL";
 
@@ -30,7 +34,7 @@ public sealed class IdentitySettingsReader
     /// <summary>Reads and checks every setting.</summary>
     /// <param name="configuration">The environment variables.</param>
     /// <param name="isDevelopment">
-    /// True on one computer. Only there the settings for emails and the certificate may be missing.
+    /// True on one computer. Only there the settings for emails, Google, GitHub and the certificate may be missing.
     /// </param>
     /// <returns>The settings.</returns>
     /// <exception cref="InvalidOperationException">
@@ -44,6 +48,8 @@ public sealed class IdentitySettingsReader
         Uri? appUrl = ReadAppUrl();
         string? databaseConnection = ReadDatabaseConnection();
         EmailServiceSettings? emailService = ReadEmailService();
+        ExternalProviderSettings? gitHub = ReadExternalProvider(GitHubClientIdName, GitHubClientSecretName);
+        ExternalProviderSettings? google = ReadExternalProvider(GoogleClientIdName, GoogleClientSecretName);
         X509Certificate2? keyCertificate = ReadKeyCertificate();
         string? staffContactEmail = ReadAddress(StaffContactEmailName);
         if (_wrongNames.Count > 0 || appUrl is null || databaseConnection is null || staffContactEmail is null)
@@ -57,6 +63,8 @@ public sealed class IdentitySettingsReader
             AppUrl = appUrl,
             DatabaseConnection = databaseConnection,
             EmailService = emailService,
+            GitHub = gitHub,
+            Google = google,
             KeyCertificate = keyCertificate,
             StaffContactEmail = staffContactEmail,
         };
@@ -106,6 +114,30 @@ public sealed class IdentitySettingsReader
         }
 
         return from is null ? null : new EmailServiceSettings(apiKey, from);
+    }
+
+    private ExternalProviderSettings? ReadExternalProvider(string clientIdName, string clientSecretName)
+    {
+        string? clientId = _configuration[clientIdName];
+        string? clientSecret = _configuration[clientSecretName];
+        if (_isDevelopment && string.IsNullOrEmpty(clientId) && string.IsNullOrEmpty(clientSecret))
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            Refuse<string>(clientIdName);
+        }
+
+        if (string.IsNullOrWhiteSpace(clientSecret))
+        {
+            Refuse<string>(clientSecretName);
+        }
+
+        return clientId is null || clientSecret is null
+            ? null
+            : new ExternalProviderSettings(clientId, clientSecret);
     }
 
     private X509Certificate2? ReadKeyCertificate()

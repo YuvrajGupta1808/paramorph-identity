@@ -8,10 +8,19 @@ internal static class ApiProblem
 {
     private const string CodeField = "code";
 
+    /// <summary>The account changed at the same moment.</summary>
+    /// <returns>The answer.</returns>
+    internal static ProblemHttpResult ChangedMeanwhile() =>
+        Create(StatusCodes.Status409Conflict, "changed-meanwhile");
+
     /// <summary>The emails of this kind are used up for the day.</summary>
     /// <returns>The answer.</returns>
     internal static ProblemHttpResult EmailPaused() =>
         Create(StatusCodes.Status503ServiceUnavailable, "email-paused");
+
+    /// <summary>Without this way in, nobody could open the account any more.</summary>
+    /// <returns>The answer.</returns>
+    internal static ProblemHttpResult LastWayIn() => Create(StatusCodes.Status409Conflict, "last-way-in");
 
     /// <summary>The link is wrong, too old, or was used before.</summary>
     /// <returns>The answer.</returns>
@@ -33,6 +42,10 @@ internal static class ApiProblem
     internal static ProblemHttpResult RequestNotTrusted() =>
         Create(StatusCodes.Status403Forbidden, "request-not-trusted");
 
+    /// <summary>The sign-in is too long ago for this change.</summary>
+    /// <returns>The answer.</returns>
+    internal static ProblemHttpResult SignInAgain() => Create(StatusCodes.Status403Forbidden, "sign-in-again");
+
     /// <summary>The address and the password do not open an account. It never says why.</summary>
     /// <returns>The answer.</returns>
     internal static ProblemHttpResult SignInFailed() =>
@@ -52,6 +65,12 @@ internal static class ApiProblem
     /// <returns>The answer.</returns>
     internal static ProblemHttpResult Unavailable() =>
         Create(StatusCodes.Status503ServiceUnavailable, "unavailable");
+
+    /// <summary>Reads the code of a refusal.</summary>
+    /// <param name="problem">The refusal.</param>
+    /// <returns>The code, as the app knows it.</returns>
+    internal static string ReadCode(ProblemHttpResult problem) =>
+        (string)problem.ProblemDetails.Extensions[CodeField]!;
 
     private static ProblemHttpResult Create(int statusCode, string code) => TypedResults.Problem(
         statusCode: statusCode, extensions: new Dictionary<string, object?> { [CodeField] = code });

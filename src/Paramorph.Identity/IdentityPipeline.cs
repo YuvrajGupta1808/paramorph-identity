@@ -32,13 +32,16 @@ public static class IdentityPipeline
     /// <returns>The same server.</returns>
     public static IEndpointRouteBuilder MapParamorphIdentity(this IEndpointRouteBuilder server)
     {
-        RouteGroupBuilder api = server.MapGroup(ApiPath)
-            .RequireCors(IdentityServices.AppOriginPolicy)
-            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
-            .AddEndpointFilter(new VisitorLimitFilter(VisitorLimit.AnyRequest))
-            .AddEndpointFilter<RouteGroupBuilder, RequestTrustFilter>();
+        RouteGroupBuilder api = AddRequestRules(server.MapGroup(ApiPath));
         AccountRoutes.Map(api);
+        ExternalSignInRoutes.Map(api);
         SessionRoutes.Map(api);
+
+        // First in the line, so that it also reshapes what the other rules refuse.
+        SmallWindow closingPage = new();
+        RouteGroupBuilder smallWindow = AddRequestRules(
+            server.MapGroup(ApiPath).WithMetadata(closingPage).AddEndpointFilter(closingPage));
+        ExternalSignInRoutes.MapSmallWindow(smallWindow);
         return server;
     }
 
@@ -52,4 +55,10 @@ public static class IdentityPipeline
             .UseCors()
             .UseAuthentication()
             .UseAuthorization();
+
+    private static RouteGroupBuilder AddRequestRules(RouteGroupBuilder routes) => routes
+        .RequireCors(IdentityServices.AppOriginPolicy)
+        .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+        .AddEndpointFilter(new VisitorLimitFilter(VisitorLimit.AnyRequest))
+        .AddEndpointFilter<RouteGroupBuilder, RequestTrustFilter>();
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -27,6 +28,13 @@ internal sealed class TestBrowser : IDisposable
     internal string? SessionCookieValue => _cookies.GetCookies(_apiUrl)[SessionCookie]?.Value;
 
     public void Dispose() => _client.Dispose();
+
+    /// <summary>Continues from another internet address.</summary>
+    internal void MoveTo(IPAddress address)
+    {
+        _client.DefaultRequestHeaders.Remove(AddressHeader);
+        _client.DefaultRequestHeaders.Add(AddressHeader, address.ToString());
+    }
 
     /// <summary>Puts the session of another browser into this one, as a thief would.</summary>
     internal void CopySession(string value) =>
@@ -78,9 +86,58 @@ internal sealed class TestBrowser : IDisposable
         return await _client.SendAsync(request);
     }
 
+    /// <summary>Sends a form, as the app does to open the small window.</summary>
+    internal async Task<HttpResponseMessage> PostFormAsync(string path, string provider, string? csrfToken)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(path, UriKind.Relative))
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["csrfToken"] = csrfToken ?? string.Empty,
+                ["provider"] = provider,
+            }),
+        };
+        request.Headers.Add("Origin", TestServerHost.AppOrigin);
+        return await _client.SendAsync(request);
+    }
+
+    /// <summary>Goes to Google or GitHub, agrees there, and comes back.</summary>
+    /// <returns>Where the small window ends, after the #.</returns>
+    internal async Task<string> VisitProviderAsync(
+        string provider, string path = "/api/external-sign-ins", string? state = null, Action? beforeFinish = null)
+    {
+        using HttpResponseMessage start = await PostFormAsync(path, provider, await ReadCsrfTokenAsync());
+        Uri providerUrl = start.Headers.Location!;
+        if (providerUrl.Fragment.Length > 0)
+        {
+            return ReadResult(providerUrl);
+        }
+
+        string sentState = QueryHelpers.ParseQuery(providerUrl.Query)["state"]!;
+        using HttpResponseMessage callback = await GetAsync(
+            $"/api/external-sign-ins/{provider}/callback?code=test-code"
+            + $"&state={Uri.EscapeDataString(state ?? sentState)}");
+        Uri next = callback.Headers.Location!;
+        if (next.IsAbsoluteUri)
+        {
+            return ReadResult(next);
+        }
+
+        beforeFinish?.Invoke();
+        using HttpResponseMessage finish = await GetAsync(next.ToString());
+        return ReadResult(finish.Headers.Location!);
+    }
+
     internal Task<HttpResponseMessage> SignInAsync(string email, string password) =>
         PostAsync("/api/sessions", new { email, password });
 
     internal Task<HttpResponseMessage> SetPasswordAsync(string email, string token, string password) =>
         PostAsync("/api/password-resets", new { email, password, token });
+
+    /// <summary>Reads the result for the app, and checks that the window ends on the app's own page.</summary>
+    internal static string ReadResult(Uri closingUrl)
+    {
+        Assert.Equal($"{TestServerHost.AppOrigin}/signed-in.html", closingUrl.GetLeftPart(UriPartial.Path));
+        return closingUrl.Fragment["#result=".Length..];
+    }
 }

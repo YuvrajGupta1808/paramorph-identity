@@ -26,11 +26,14 @@ public static class IdentityServices
 
     private const string ApplicationName = "paramorph";
     private const string CsrfCookie = "__Host-paramorph-csrf";
+    private const string CsrfFormField = "csrfToken";
+    private const string ExternalCookie = "__Host-paramorph-external";
 
     // OWASP's number for PBKDF2 with HMAC-SHA512, which Identity uses. Its own default is 100,000.
     private const int PasswordHashRounds = 220_000;
 
     private const string SessionCookie = "__Host-paramorph-session";
+    private static readonly TimeSpan _externalLifetime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan _sessionLifetime = TimeSpan.FromDays(14);
 
     /// <summary>Registers everything that sign-in needs.</summary>
@@ -48,7 +51,7 @@ public static class IdentityServices
         AddEmails(services, settings);
         AddKeys(services, settings);
         AddRequestRules(services, settings);
-        AddSessionCookie(services);
+        AddWaysIn(services, settings);
         return services;
     }
 
@@ -64,7 +67,9 @@ public static class IdentityServices
         services.Configure<PasswordHasherOptions>(options => options.IterationCount = PasswordHashRounds);
         services.AddScoped<AccountRepository>();
         services.AddScoped<EmailSendRepository>();
+        services.AddScoped<ExternalSignInService>();
         services.AddScoped<PasswordLinkService>();
+        services.AddScoped<SessionAge>();
         services.AddScoped<SignInMethodReader>();
         services.AddScoped<SignInService>();
         services.AddSingleton<PasswordTurns>();
@@ -105,6 +110,7 @@ public static class IdentityServices
             options.Cookie.Path = "/";
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.FormFieldName = CsrfFormField;
             options.HeaderName = CsrfHeader;
         });
 
@@ -124,26 +130,33 @@ public static class IdentityServices
         services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
     }
 
-    private static void AddSessionCookie(IServiceCollection services)
+    private static void AddWaysIn(IServiceCollection services, IdentitySettings settings)
     {
-        services.AddAuthentication(IdentityConstants.ApplicationScheme)
+        AuthenticationBuilder authentication = services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddCookie(IdentityConstants.ApplicationScheme, options =>
             {
-                options.Cookie.HttpOnly = true;
-                options.Cookie.Name = SessionCookie;
-                options.Cookie.Path = "/";
-                options.Cookie.SameSite = SameSiteMode.Lax;
-                options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                SetCookieRules(options, SessionCookie, _sessionLifetime);
                 options.Events.OnRedirectToAccessDenied = AnswerSignInNeededAsync;
                 options.Events.OnRedirectToLogin = AnswerSignInNeededAsync;
                 options.Events.OnValidatePrincipal = CompareStampAsync;
-                options.ExpireTimeSpan = _sessionLifetime;
-                options.SlidingExpiration = false;
-            });
+            })
+            .AddCookie(
+                IdentityConstants.ExternalScheme,
+                options => SetCookieRules(options, ExternalCookie, _externalLifetime));
+        ExternalProviders.Add(authentication, settings);
     }
 
-    private static Task AnswerSignInNeededAsync(RedirectContext<CookieAuthenticationOptions> context) =>
-        ApiProblem.SignInNeeded().ExecuteAsync(context.HttpContext);
+    private static Task AnswerSignInNeededAsync(RedirectContext<CookieAuthenticationOptions> context)
+    {
+        Endpoint? endpoint = context.HttpContext.GetEndpoint();
+        bool isSmallWindow = endpoint?.Metadata.GetMetadata<SmallWindow>() is not null;
+        return SmallWindow
+            .ShapeRefusal(
+                context.HttpContext,
+                endpoint,
+                isSmallWindow ? ApiProblem.SignInAgain() : ApiProblem.SignInNeeded())
+            .ExecuteAsync(context.HttpContext);
+    }
 
     // Compared on every request, so that "sign out everywhere" and a new password work at once. Identity's own
     // SecurityStampValidator needs a cookie for a second step at sign-in, and sends the session cookie again with
@@ -166,5 +179,16 @@ public static class IdentityServices
         options.Password.RequireNonAlphanumeric = false;
         options.Password.RequireUppercase = false;
         options.SignIn.RequireConfirmedEmail = true;
+    }
+
+    private static void SetCookieRules(CookieAuthenticationOptions options, string name, TimeSpan lifetime)
+    {
+        options.Cookie.HttpOnly = true;
+        options.Cookie.Name = name;
+        options.Cookie.Path = "/";
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = lifetime;
+        options.SlidingExpiration = false;
     }
 }

@@ -19,7 +19,8 @@ internal sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> l
             return false;
         }
 
-        await problem.ExecuteAsync(httpContext);
+        Endpoint? endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint;
+        await SmallWindow.ShapeRefusal(httpContext, endpoint, problem).ExecuteAsync(httpContext);
         return true;
     }
 
