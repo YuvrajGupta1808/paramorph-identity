@@ -14,9 +14,9 @@ No code yet. Apart from this README, the repo holds only shared setup files, suc
 
 ### Planned
 
+- Safe sign-ins: they expire, and no readable password is stored.
 - Sign in with Google, and with an email address for people without Google.
 - Sign out, on one device or on all of them.
-- Safe sign-ins: they expire, and no readable password is stored.
 
 The requirements are [ACC-1 to ACC-4](https://github.com/YuvrajGupta1808/paramorph-studio/blob/develop/docs/product-requirements.md#login-and-accounts). They belong to the first public version, not to the first small version that runs on one computer.
 
