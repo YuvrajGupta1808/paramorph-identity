@@ -29,17 +29,18 @@ internal static class SessionRoutes
         IAntiforgery antiforgery,
         HttpContext httpContext,
         IdentitySettings settings,
-        SignInMethodReader signInMethodReader,
-        UserManager<Account> userManager)
+        SessionAccountReader sessionAccountReader)
     {
-        Account? account = await userManager.GetUserAsync(httpContext.User);
-        SessionAccount? sessionAccount = account is null
-            ? null
-            : new SessionAccount(account.Email!, await signInMethodReader.ReadAsync(account));
+        SessionAccount? sessionAccount =
+            await sessionAccountReader.ReadAsync(httpContext.User, httpContext.RequestAborted);
         string csrfToken = antiforgery.GetAndStoreTokens(httpContext).RequestToken
             ?? throw new InvalidOperationException("The framework made no CSRF token.");
         return TypedResults.Ok(new SessionState(
-            sessionAccount, csrfToken, ExternalProviders.ReadOffered(settings), settings.StaffContactEmail));
+            sessionAccount,
+            settings.CreditsPerAccount,
+            csrfToken,
+            ExternalProviders.ReadOffered(settings),
+            settings.StaffContactEmail));
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> SignInAsync(

@@ -23,7 +23,7 @@ ASP.NET Core Identity stores the accounts, hashes the passwords, makes the links
 
 - [x] Accounts, their tables, and sign-in with email and password
 - [x] Google and GitHub, and connecting them to an account
-- [ ] The credits and their interface
+- [x] The credits and their interface
 - [ ] Deleting an account
 
 ## Done when
@@ -41,3 +41,5 @@ ASP.NET Core Identity stores the accounts, hashes the passwords, makes the links
 - **GitHub uses .NET's own OAuth code**, and not the community package. That package picks the primary address without looking at whether GitHub confirmed it, so the addresses are read here anyway, and nothing else of it is needed.
 - **The time of the sign-in is the cookie's `IssuedUtc`.** Identity's `SecurityStampValidator` would reset it with each request, and it is not used here. A test signs in, sends a request in between, and is refused after 11 minutes.
 - **One account of each provider.** A way in is removed by the name of its provider, so a second Google account at one Paramorph account would be ambiguous.
+- **The emails of a day are settings.** The email service counts all environments together, so a test environment needs smaller numbers than the public one.
+- **An account gets its credits in the same save.** So no account is ever without a count, also when the server stops in between.

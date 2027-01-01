@@ -193,6 +193,53 @@ namespace Paramorph.Identity.Repositories.Migrations
                     b.ToTable("accounts", "identity");
                 });
 
+            modelBuilder.Entity("Paramorph.Identity.Models.CreditAccount", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<int>("CreditsGranted")
+                        .HasColumnType("integer")
+                        .HasColumnName("credits_granted");
+
+                    b.Property<int>("CreditsUsed")
+                        .HasColumnType("integer")
+                        .HasColumnName("credits_used");
+
+                    b.HasKey("AccountId");
+
+                    b.ToTable("credit_accounts", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_credit_accounts_used", "credits_used BETWEEN 0 AND credits_granted");
+                        });
+                });
+
+            modelBuilder.Entity("Paramorph.Identity.Models.CreditUseRecord", b =>
+                {
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset?>("ReturnedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("returned_at");
+
+                    b.Property<DateTimeOffset>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("AccountId");
+
+                    b.ToTable("credit_uses", "identity");
+                });
+
             modelBuilder.Entity("Paramorph.Identity.Models.EmailSend", b =>
                 {
                     b.Property<Guid>("Id")
@@ -245,6 +292,24 @@ namespace Paramorph.Identity.Repositories.Migrations
                     b.HasOne("Paramorph.Identity.Models.Account", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Paramorph.Identity.Models.CreditAccount", b =>
+                {
+                    b.HasOne("Paramorph.Identity.Models.Account", null)
+                        .WithOne()
+                        .HasForeignKey("Paramorph.Identity.Models.CreditAccount", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Paramorph.Identity.Models.CreditUseRecord", b =>
+                {
+                    b.HasOne("Paramorph.Identity.Models.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

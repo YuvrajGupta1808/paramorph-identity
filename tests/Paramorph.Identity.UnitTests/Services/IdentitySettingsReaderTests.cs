@@ -14,12 +14,16 @@ public sealed class IdentitySettingsReaderTests
         IdentitySettings settings = Read(CreateValues(), isDevelopment: false);
 
         Assert.Equal("https://app.example.invalid/", settings.AppUrl.ToString());
+        Assert.Equal(20, settings.CreditsPerAccount);
+        Assert.Equal(new EmailLimits(PasswordLinksPerDay: 30, SignUpLinksPerDay: 50), settings.EmailLimits);
         Assert.Equal("test-key-not-real", settings.EmailService?.ApiKey);
         Assert.True(settings.KeyCertificate?.HasPrivateKey);
         Assert.Equal("staff@example.invalid", settings.StaffContactEmail);
     }
 
     [Theory]
+    [InlineData("PARAMORPH_AI_CREDITS_PER_ACCOUNT", "-1")]
+    [InlineData("PARAMORPH_AI_CREDITS_PER_ACCOUNT", "nonsense-value")]
     [InlineData("PARAMORPH_APP_URL", "http://app.example.invalid")]
     [InlineData("PARAMORPH_APP_URL", "https://app.example.invalid/path")]
     [InlineData("PARAMORPH_DATABASE_CONNECTION", "nonsense-value")]
@@ -39,6 +43,7 @@ public sealed class IdentitySettingsReaderTests
     }
 
     [Theory]
+    [InlineData("PARAMORPH_AI_CREDITS_PER_ACCOUNT")]
     [InlineData("PARAMORPH_APP_URL")]
     [InlineData("PARAMORPH_DATABASE_CONNECTION")]
     [InlineData("PARAMORPH_EMAIL_API_KEY")]
@@ -48,6 +53,8 @@ public sealed class IdentitySettingsReaderTests
     [InlineData("PARAMORPH_GOOGLE_CLIENT_ID")]
     [InlineData("PARAMORPH_GOOGLE_CLIENT_SECRET")]
     [InlineData("PARAMORPH_KEY_CERTIFICATE")]
+    [InlineData("PARAMORPH_PASSWORD_EMAILS_PER_DAY")]
+    [InlineData("PARAMORPH_SIGN_UP_EMAILS_PER_DAY")]
     [InlineData("PARAMORPH_STAFF_CONTACT_EMAIL")]
     public void Read_NamesTheSetting_WhenItIsMissing(string name)
     {
@@ -101,6 +108,7 @@ public sealed class IdentitySettingsReaderTests
 
     private static Dictionary<string, string?> CreateValues() => new()
     {
+        ["PARAMORPH_AI_CREDITS_PER_ACCOUNT"] = "20",
         ["PARAMORPH_APP_URL"] = "https://app.example.invalid",
         ["PARAMORPH_DATABASE_CONNECTION"] = "Host=database.example.invalid;Password=test-password-not-real",
         ["PARAMORPH_EMAIL_API_KEY"] = "test-key-not-real",
@@ -110,6 +118,8 @@ public sealed class IdentitySettingsReaderTests
         ["PARAMORPH_GOOGLE_CLIENT_ID"] = "google-client",
         ["PARAMORPH_GOOGLE_CLIENT_SECRET"] = "test-secret-not-real",
         ["PARAMORPH_KEY_CERTIFICATE"] = CreateCertificatePem(),
+        ["PARAMORPH_PASSWORD_EMAILS_PER_DAY"] = "30",
+        ["PARAMORPH_SIGN_UP_EMAILS_PER_DAY"] = "50",
         ["PARAMORPH_STAFF_CONTACT_EMAIL"] = "staff@example.invalid",
     };
 

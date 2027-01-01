@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging;
-using Npgsql;
+using Paramorph.Identity.Repositories;
 
 namespace Paramorph.Identity.Routes;
 
@@ -24,14 +24,6 @@ internal sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> l
         return true;
     }
 
-    private static bool IsDatabaseAway(Exception? exception) => exception switch
-    {
-        null => false,
-        PostgresException refusal => refusal.IsTransient,
-        NpgsqlException => true,
-        _ => IsDatabaseAway(exception.InnerException),
-    };
-
     [LoggerMessage(LogLevel.Error, "The database could not be reached: {ExceptionType}")]
     private static partial void LogDatabaseAway(ILogger logger, string exceptionType);
 
@@ -42,7 +34,7 @@ internal sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> l
             return ApiProblem.RequestNotValid(badRequest.StatusCode);
         }
 
-        if (!IsDatabaseAway(exception))
+        if (!DatabaseFailure.IsAway(exception))
         {
             return null;
         }

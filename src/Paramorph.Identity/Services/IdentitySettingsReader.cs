@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Paramorph.Identity.Models;
 using Paramorph.Identity.Utils;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -11,6 +12,7 @@ namespace Paramorph.Identity.Services;
 public sealed class IdentitySettingsReader
 {
     private const string AppUrlName = "PARAMORPH_APP_URL";
+    private const string CreditsPerAccountName = "PARAMORPH_AI_CREDITS_PER_ACCOUNT";
     private const string DatabaseConnectionName = "PARAMORPH_DATABASE_CONNECTION";
     private const string EmailApiKeyName = "PARAMORPH_EMAIL_API_KEY";
     private const string EmailFromName = "PARAMORPH_EMAIL_FROM";
@@ -19,6 +21,8 @@ public sealed class IdentitySettingsReader
     private const string GoogleClientIdName = "PARAMORPH_GOOGLE_CLIENT_ID";
     private const string GoogleClientSecretName = "PARAMORPH_GOOGLE_CLIENT_SECRET";
     private const string KeyCertificateName = "PARAMORPH_KEY_CERTIFICATE";
+    private const string PasswordEmailsPerDayName = "PARAMORPH_PASSWORD_EMAILS_PER_DAY";
+    private const string SignUpEmailsPerDayName = "PARAMORPH_SIGN_UP_EMAILS_PER_DAY";
     private const string StaffContactEmailName = "PARAMORPH_STAFF_CONTACT_EMAIL";
 
     private readonly IConfiguration _configuration;
@@ -46,7 +50,11 @@ public sealed class IdentitySettingsReader
     private IdentitySettings ReadAll()
     {
         Uri? appUrl = ReadAppUrl();
+        int creditsPerAccount = ReadCount(CreditsPerAccountName);
         string? databaseConnection = ReadDatabaseConnection();
+        EmailLimits emailLimits = new(
+            PasswordLinksPerDay: ReadCount(PasswordEmailsPerDayName),
+            SignUpLinksPerDay: ReadCount(SignUpEmailsPerDayName));
         EmailServiceSettings? emailService = ReadEmailService();
         ExternalProviderSettings? gitHub = ReadExternalProvider(GitHubClientIdName, GitHubClientSecretName);
         ExternalProviderSettings? google = ReadExternalProvider(GoogleClientIdName, GoogleClientSecretName);
@@ -61,7 +69,9 @@ public sealed class IdentitySettingsReader
         return new IdentitySettings
         {
             AppUrl = appUrl,
+            CreditsPerAccount = creditsPerAccount,
             DatabaseConnection = databaseConnection,
+            EmailLimits = emailLimits,
             EmailService = emailService,
             GitHub = gitHub,
             Google = google,
@@ -82,6 +92,18 @@ public sealed class IdentitySettingsReader
         return isUrl && url!.Scheme == Uri.UriSchemeHttps && url.PathAndQuery == "/" && url.Fragment.Length == 0
             ? url
             : Refuse<Uri>(AppUrlName);
+    }
+
+    private int ReadCount(string name)
+    {
+        bool isCount = int.TryParse(
+            _configuration[name], NumberStyles.None, CultureInfo.InvariantCulture, out int count);
+        if (!isCount)
+        {
+            Refuse<string>(name);
+        }
+
+        return count;
     }
 
     private string? ReadDatabaseConnection()

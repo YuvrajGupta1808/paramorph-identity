@@ -7,7 +7,8 @@ using Paramorph.Identity.Models;
 namespace Paramorph.Identity.Repositories;
 
 /// <summary>What Identity's own store does not do: races between two requests, and the clean-up.</summary>
-internal sealed class AccountRepository(AccountDbContext context, UserManager<Account> userManager)
+internal sealed class AccountRepository(
+    AccountDbContext context, IdentitySettings settings, UserManager<Account> userManager)
 {
     /// <summary>Connects a way in, unless another account has it.</summary>
     /// <param name="account">The account.</param>
@@ -27,7 +28,7 @@ internal sealed class AccountRepository(AccountDbContext context, UserManager<Ac
         {
             // Together, because an account without a way in could not be opened by its owner.
             await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
-            Require(await userManager.CreateAsync(account));
+            await CreateAsync(account);
             Require(await userManager.AddLoginAsync(account, login));
             await transaction.CommitAsync();
         }));
@@ -37,7 +38,7 @@ internal sealed class AccountRepository(AccountDbContext context, UserManager<Ac
     /// <returns>False when the address is taken.</returns>
     /// <exception cref="InvalidOperationException">Identity refused the account for another reason.</exception>
     internal Task<bool> TryCreateAsync(Account account) =>
-        TrySaveAsync(async () => Require(await userManager.CreateAsync(account)));
+        TrySaveAsync(() => CreateAsync(account));
 
     /// <summary>Deletes accounts that nobody confirmed, except those that got a link recently.</summary>
     /// <param name="createdBefore">Only accounts older than this are deleted.</param>
@@ -61,6 +62,17 @@ internal sealed class AccountRepository(AccountDbContext context, UserManager<Ac
         {
             throw new InvalidOperationException($"Identity refused a change to an account: {result}");
         }
+    }
+
+    private async Task CreateAsync(Account account)
+    {
+        // Saved together with the account, so that no account is ever without its credits.
+        context.CreditAccounts.Add(new CreditAccount
+        {
+            AccountId = account.Id,
+            CreditsGranted = settings.CreditsPerAccount,
+        });
+        Require(await userManager.CreateAsync(account));
     }
 
     private async Task<bool> TrySaveAsync(Func<Task> save)

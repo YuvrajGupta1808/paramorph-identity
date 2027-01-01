@@ -14,6 +14,7 @@ namespace Paramorph.Identity.IntegrationTests.Setup;
 internal sealed class TestServerHost : IAsyncDisposable
 {
     internal const string AppOrigin = "https://app.example.invalid";
+    internal const int CreditsPerAccount = 20;
     internal const string StaffContactEmail = "staff@example.invalid";
 
     private readonly string _database;
@@ -69,7 +70,9 @@ internal sealed class TestServerHost : IAsyncDisposable
         builder.Services.AddParamorphIdentity(new IdentitySettings
         {
             AppUrl = new Uri(AppOrigin),
+            CreditsPerAccount = CreditsPerAccount,
             DatabaseConnection = connection,
+            EmailLimits = new EmailLimits(PasswordLinksPerDay: 30, SignUpLinksPerDay: 50),
             GitHub = new ExternalProviderSettings("github-client", "test-secret-not-real"),
             Google = new ExternalProviderSettings("google-client", "test-secret-not-real"),
             StaffContactEmail = StaffContactEmail,

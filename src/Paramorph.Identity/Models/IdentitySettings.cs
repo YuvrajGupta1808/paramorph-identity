@@ -8,8 +8,14 @@ public sealed record IdentitySettings
     /// <summary>The app's address, without a path. Only this address may call the API.</summary>
     public required Uri AppUrl { get; init; }
 
+    /// <summary>The AI credits that a new account gets, once.</summary>
+    public required int CreditsPerAccount { get; init; }
+
     /// <summary>How to reach the database as the user with the fewest rights.</summary>
     public required string DatabaseConnection { get; init; }
+
+    /// <summary>How many emails may go out in a day.</summary>
+    public required EmailLimits EmailLimits { get; init; }
 
     /// <summary>The email service, or null on one computer, where emails go to the log.</summary>
     public EmailServiceSettings? EmailService { get; init; }

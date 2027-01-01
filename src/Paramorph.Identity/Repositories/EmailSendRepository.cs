@@ -5,15 +5,14 @@ using Paramorph.Identity.Models;
 namespace Paramorph.Identity.Repositories;
 
 /// <summary>Counts the emails, so that nobody floods a mailbox or uses up the day's emails.</summary>
-internal sealed class EmailSendRepository(AccountDbContext context, TimeProvider timeProvider)
+internal sealed class EmailSendRepository(
+    AccountDbContext context, IdentitySettings settings, TimeProvider timeProvider)
 {
     // Any fixed number works, as long as nothing else in this database locks the same one.
     private const long CountingLock = 7_268_001;
 
     private const int MaxLinksPerAccountAndDay = 10;
     private const int MaxLinksPerAccountAndHour = 3;
-    private const int MaxPasswordLinksPerDay = 30;
-    private const int MaxSignUpLinksPerDay = 50;
 
     /// <summary>Says whether the emails of a kind are used up for the day, for everybody.</summary>
     /// <param name="kind">What the email is for.</param>
@@ -86,10 +85,10 @@ internal sealed class EmailSendRepository(AccountDbContext context, TimeProvider
             || sentToday.Count(sentAt => sentAt > oneHourAgo) >= MaxLinksPerAccountAndHour;
     }
 
-    private static int ReadDailyLimit(EmailKind kind) => kind switch
+    private int ReadDailyLimit(EmailKind kind) => kind switch
     {
-        EmailKind.PasswordLink => MaxPasswordLinksPerDay,
-        EmailKind.SignUpLink => MaxSignUpLinksPerDay,
+        EmailKind.PasswordLink => settings.EmailLimits.PasswordLinksPerDay,
+        EmailKind.SignUpLink => settings.EmailLimits.SignUpLinksPerDay,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This kind of email has no limit."),
     };
 }

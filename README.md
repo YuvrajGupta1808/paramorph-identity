@@ -14,13 +14,13 @@ It has one job: to know who a person is. Projects and files are the job of `serv
 - Sign in with the address and the password, and set a new password through a link.
 - Sign in with Google and with GitHub, connect them to an account, and remove them again.
 - Sign out, in one browser or in all of them. A session ends after 14 days.
+- AI credits for each account, counted by the server. `ICreditMeter` is the interface for the AI, which does not exist yet.
 - Limits against guessing passwords and flooding mailboxes.
 
 Nothing is online, and no program runs this code yet.
 
 ### Planned
 
-- AI credits for each account.
 - Deleting an account.
 
 The plan is in [.plans/sign-in-and-credits.md](.plans/sign-in-and-credits.md). The requirements are [ACC-1 to ACC-4](https://github.com/YuvrajGupta1808/paramorph-studio/blob/develop/docs/product-requirements.md#login-and-accounts). They belong to the first public version, not to the first small version that runs on one computer.

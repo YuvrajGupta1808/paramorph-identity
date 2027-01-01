@@ -5,6 +5,12 @@ namespace Paramorph.Identity.Services;
 /// <summary>What is written to the log. It holds account IDs, and never an address, a password or a token.</summary>
 internal static partial class AccountLog
 {
+    [LoggerMessage(LogLevel.Error, "The credit of account {AccountId} for request {RequestId} did not come back")]
+    internal static partial void CreditNotReturned(this ILogger logger, Guid accountId, Guid requestId);
+
+    [LoggerMessage(LogLevel.Error, "No credit of account {AccountId} could be taken for request {RequestId}")]
+    internal static partial void CreditNotTaken(this ILogger logger, Guid accountId, Guid requestId);
+
     [LoggerMessage(LogLevel.Error, "The email for account {AccountId} could not be sent: {Reason}")]
     internal static partial void EmailFailed(this ILogger logger, Guid accountId, string reason);
 

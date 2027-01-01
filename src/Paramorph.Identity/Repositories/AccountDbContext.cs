@@ -14,7 +14,14 @@ internal sealed class AccountDbContext(DbContextOptions<AccountDbContext> option
     /// <summary>The schema that holds every table of this repo.</summary>
     internal const string SchemaName = "identity";
 
+    private const string CreditsUsedRule = "credits_used BETWEEN 0 AND credits_granted";
     private const int EmailKindMaxLength = 32;
+
+    /// <summary>The credits of each account.</summary>
+    public DbSet<CreditAccount> CreditAccounts => Set<CreditAccount>();
+
+    /// <summary>The requests that took a credit.</summary>
+    public DbSet<CreditUseRecord> CreditUses => Set<CreditUseRecord>();
 
     /// <inheritdoc />
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -28,6 +35,8 @@ internal sealed class AccountDbContext(DbContextOptions<AccountDbContext> option
         base.OnModelCreating(builder);
         builder.HasDefaultSchema(SchemaName);
         builder.Entity<Account>(MapAccount);
+        builder.Entity<CreditAccount>(MapCreditAccount);
+        builder.Entity<CreditUseRecord>(MapCreditUse);
         builder.Entity<DataProtectionKey>(MapDataProtectionKey);
         builder.Entity<EmailSend>(MapEmailSend);
         builder.Entity<IdentityUserClaim<Guid>>(MapClaim);
@@ -65,6 +74,28 @@ internal sealed class AccountDbContext(DbContextOptions<AccountDbContext> option
         claim.Property(row => row.ClaimValue).HasColumnName("claim_value");
         claim.Property(row => row.Id).HasColumnName("id");
         claim.Property(row => row.UserId).HasColumnName("account_id");
+    }
+
+    private static void MapCreditAccount(EntityTypeBuilder<CreditAccount> credits)
+    {
+        credits.ToTable("credit_accounts", table => table.HasCheckConstraint("CK_credit_accounts_used", CreditsUsedRule));
+        credits.HasKey(row => row.AccountId);
+        credits.Property(row => row.AccountId).HasColumnName("account_id").ValueGeneratedNever();
+        credits.Property(row => row.CreditsGranted).HasColumnName("credits_granted");
+        credits.Property(row => row.CreditsUsed).HasColumnName("credits_used");
+        credits.HasOne<Account>().WithOne().HasForeignKey<CreditAccount>(row => row.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    private static void MapCreditUse(EntityTypeBuilder<CreditUseRecord> use)
+    {
+        use.ToTable("credit_uses");
+        use.HasKey(row => row.RequestId);
+        use.Property(row => row.AccountId).HasColumnName("account_id");
+        use.Property(row => row.RequestId).HasColumnName("request_id").ValueGeneratedNever();
+        use.Property(row => row.ReturnedAt).HasColumnName("returned_at");
+        use.Property(row => row.UsedAt).HasColumnName("used_at");
+        use.HasOne<Account>().WithMany().HasForeignKey(row => row.AccountId).OnDelete(DeleteBehavior.Cascade);
     }
 
     private static void MapDataProtectionKey(EntityTypeBuilder<DataProtectionKey> key)
