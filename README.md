@@ -10,23 +10,43 @@ It has one job: to know who a person is. Projects and files are the job of `serv
 
 ### Works today
 
-No code yet. Apart from this README, the repo holds only shared setup files, such as the CI workflows (automatic checks on GitHub), the coding rules in `CLAUDE.md` and the template for plans.
+- Sign up with an email address. The password is chosen after opening the link in the email.
+- Sign in with the address and the password, and set a new password through a link.
+- Sign out, in one browser or in all of them. A session ends after 14 days.
+- Limits against guessing passwords and flooding mailboxes.
+
+Nothing is online, and no program runs this code yet.
 
 ### Planned
 
-- Safe sign-ins: they expire, and no readable password is stored.
-- Sign in with Google, and with an email address for people without Google.
-- Sign out, on one device or on all of them.
+- Sign in with Google and with GitHub.
+- AI credits for each account, and deleting an account.
 
-The requirements are [ACC-1 to ACC-4](https://github.com/YuvrajGupta1808/paramorph-studio/blob/develop/docs/product-requirements.md#login-and-accounts). They belong to the first public version, not to the first small version that runs on one computer.
+The plan is in [.plans/sign-in-and-credits.md](.plans/sign-in-and-credits.md). The requirements are [ACC-1 to ACC-4](https://github.com/YuvrajGupta1808/paramorph-studio/blob/develop/docs/product-requirements.md#login-and-accounts). They belong to the first public version, not to the first small version that runs on one computer.
 
 ## Run and test
 
-There is nothing to run or test yet. The first code brings its build and test commands in the same pull request. Until then, CI checks only [the pull request itself](https://github.com/YuvrajGupta1808/paramorph-studio/blob/develop/standards/README.md#the-pipeline).
+It is a library and does not run by itself. The tests need the .NET 10 SDK and a running Docker, in which they start a PostgreSQL 17:
+
+```bash
+dotnet test
+```
+
+An older Docker answers "client version is too new". Then name the version it asks for, for example `DOCKER_API_VERSION=1.43 dotnet test`.
+
+After a change to the tables, write a migration and format it:
+
+```bash
+dotnet tool restore
+dotnet ef migrations add NameOfTheChange --project src/Paramorph.Identity --output-dir Repositories/Migrations
+dotnet format
+```
+
+`database/create-users.sql` makes the two database users. The server reads and writes rows, and only the migrations may change tables.
 
 ## How it fits with the other repos
 
-None of these connections exists yet. This is the plan:
+None of these connections exists yet. The server will call `AddParamorphIdentity`, `UseParamorphIdentity` and `MapParamorphIdentity`. This is the plan:
 
 - [app](https://github.com/YuvrajGupta1808/paramorph-app): will show the sign-in to people.
 - [infra](https://github.com/YuvrajGupta1808/paramorph-infra): will describe the Google Cloud setup that sign-in runs on.

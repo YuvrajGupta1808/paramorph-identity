@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Paramorph.Identity/Paramorph.Identity.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Paramorph.Identity.IntegrationTests/Paramorph.Identity.IntegrationTests.csproj" />
+    <Project Path="tests/Paramorph.Identity.UnitTests/Paramorph.Identity.UnitTests.csproj" />
+  </Folder>
+</Solution>
