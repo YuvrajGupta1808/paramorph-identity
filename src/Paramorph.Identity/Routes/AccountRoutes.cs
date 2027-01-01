@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Paramorph.Identity.Models;
 using Paramorph.Identity.Services;
@@ -8,7 +9,7 @@ using Paramorph.Identity.Utils;
 
 namespace Paramorph.Identity.Routes;
 
-/// <summary>Sign-up, and the links that set a password.</summary>
+/// <summary>Sign-up, the links that set a password, and deleting the account.</summary>
 internal static class AccountRoutes
 {
     /// <summary>Adds the routes.</summary>
@@ -19,12 +20,28 @@ internal static class AccountRoutes
             .AllowAnonymous()
             .AddEndpointFilter(new VisitorLimitFilter(VisitorLimit.NewAccount))
             .AddEndpointFilter(new VisitorLimitFilter(VisitorLimit.Email));
+        api.MapDelete("/accounts/current", DeleteAsync);
         api.MapPost("/password-reset-links", SendPasswordLinkAsync)
             .AllowAnonymous()
             .AddEndpointFilter(new VisitorLimitFilter(VisitorLimit.Email));
         api.MapPost("/password-resets", SetPasswordAsync)
             .AllowAnonymous()
             .AddEndpointFilter(new VisitorLimitFilter(VisitorLimit.SignIn));
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(
+        HttpContext httpContext,
+        AccountDeletionService service,
+        SessionAge sessionAge,
+        UserManager<Account> userManager)
+    {
+        Account? account = await userManager.GetUserAsync(httpContext.User);
+        if (account is null || !await sessionAge.IsRecentAsync(httpContext))
+        {
+            return ApiProblem.SignInAgain();
+        }
+
+        return await service.TryDeleteAsync(account) ? TypedResults.NoContent() : ApiProblem.ChangedMeanwhile();
     }
 
     private static async Task<Results<Accepted, ProblemHttpResult>> SendPasswordLinkAsync(

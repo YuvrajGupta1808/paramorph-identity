@@ -24,7 +24,7 @@ ASP.NET Core Identity stores the accounts, hashes the passwords, makes the links
 - [x] Accounts, their tables, and sign-in with email and password
 - [x] Google and GitHub, and connecting them to an account
 - [x] The credits and their interface
-- [ ] Deleting an account
+- [x] Deleting an account
 
 ## Done when
 

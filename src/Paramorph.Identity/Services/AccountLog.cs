@@ -5,6 +5,9 @@ namespace Paramorph.Identity.Services;
 /// <summary>What is written to the log. It holds account IDs, and never an address, a password or a token.</summary>
 internal static partial class AccountLog
 {
+    [LoggerMessage(LogLevel.Information, "Account {AccountId} was deleted")]
+    internal static partial void AccountDeleted(this ILogger logger, Guid accountId);
+
     [LoggerMessage(LogLevel.Error, "The credit of account {AccountId} for request {RequestId} did not come back")]
     internal static partial void CreditNotReturned(this ILogger logger, Guid accountId, Guid requestId);
 

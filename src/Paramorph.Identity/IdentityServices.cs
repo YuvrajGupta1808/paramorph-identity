@@ -66,6 +66,7 @@ public static class IdentityServices
         services.Configure<DataProtectionTokenProviderOptions>(
             options => options.TokenLifespan = AccountEmailWriter.LinkLifetime);
         services.Configure<PasswordHasherOptions>(options => options.IterationCount = PasswordHashRounds);
+        services.AddScoped<AccountDeletionService>();
         services.AddScoped<AccountRepository>();
         services.AddScoped<CreditRepository>();
         services.AddScoped<EmailSendRepository>();
