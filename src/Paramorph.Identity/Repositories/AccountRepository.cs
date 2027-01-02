@@ -5,9 +5,21 @@ using Paramorph.Identity.Models;
 
 namespace Paramorph.Identity.Repositories;
 
-/// <summary>What Identity's own store does not do: a race between two sign-ups, and the clean-up.</summary>
+/// <summary>What Identity's own store does not do: fresh reads, a race between two sign-ups, and the clean-up.</summary>
 internal sealed class AccountRepository(AccountDbContext context, UserManager<Account> userManager)
 {
+    /// <summary>
+    /// Finds an account as it is in the database now. A request with a session has read its account before, and
+    /// Entity Framework would hand out that older copy.
+    /// </summary>
+    /// <param name="email">The address.</param>
+    /// <returns>The account, or null when the address has none.</returns>
+    internal Task<Account?> FindLatestAsync(string email)
+    {
+        context.ChangeTracker.Clear();
+        return userManager.FindByEmailAsync(email);
+    }
+
     /// <summary>Stores a new account, unless another request has just stored the same address.</summary>
     /// <param name="account">The account to store.</param>
     /// <returns>False when the address is taken.</returns>

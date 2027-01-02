@@ -9,6 +9,7 @@ public sealed class DatabaseRightsTests(DatabaseFixture fixture)
     [InlineData("CREATE TABLE identity.extra (id int)")]
     [InlineData("CREATE TABLE public.extra (id int)")]
     [InlineData("ALTER TABLE identity.accounts ADD COLUMN extra int")]
+    [InlineData("DELETE FROM identity_migrations.migrations")]
     [InlineData("DROP TABLE identity.accounts")]
     public async Task ServerUser_CannotChangeTheTables(string sql)
     {

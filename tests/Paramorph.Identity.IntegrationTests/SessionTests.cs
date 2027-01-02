@@ -7,11 +7,22 @@ namespace Paramorph.Identity.IntegrationTests;
 public sealed class SessionTests(DatabaseFixture fixture)
 {
     [Fact]
-    public async Task SignIn_SetsASafeCookie_ThatIsNewEachTime()
+    public async Task SignIn_SetsANewCookieEachTime()
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser browser = await server.SignUpAsync();
         string? firstValue = browser.SessionCookieValue;
+
+        using HttpResponseMessage signIn = await browser.SignInAsync(TestAccounts.Email, TestAccounts.Password);
+
+        Assert.NotEqual(firstValue, browser.SessionCookieValue);
+    }
+
+    [Fact]
+    public async Task SignIn_SetsASafeCookie()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = await server.SignUpAsync();
 
         using HttpResponseMessage signIn = await browser.SignInAsync(TestAccounts.Email, TestAccounts.Password);
 
@@ -25,11 +36,24 @@ public sealed class SessionTests(DatabaseFixture fixture)
         Assert.False(cookie.Domain.HasValue);
         Assert.InRange(
             cookie.Expires!.Value - DateTimeOffset.UtcNow, TimeSpan.FromDays(13.99), TimeSpan.FromDays(14.01));
-        Assert.NotEqual(firstValue, browser.SessionCookieValue);
     }
 
     [Fact]
-    public async Task Session_EndsAfter14Days_ThoughItIsUsedEveryDay_AndIsNeverSentAgain()
+    public async Task Session_IsNotSentAgain_WhenItIsUsed()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = await server.SignUpAsync();
+        server.Clock.JumpAhead(TimeSpan.FromDays(13));
+
+        using HttpResponseMessage answer = await browser.GetAsync("/api/sessions/current");
+
+        bool isSentAgain = answer.Headers.TryGetValues(HeaderNames.SetCookie, out IEnumerable<string>? cookies)
+            && cookies.Any(cookie => cookie.StartsWith(TestBrowser.SessionCookie, StringComparison.Ordinal));
+        Assert.False(isSentAgain);
+    }
+
+    [Fact]
+    public async Task Session_EndsAfter14Days_ThoughItIsUsedEveryDay()
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser browser = await server.SignUpAsync();
@@ -39,9 +63,6 @@ public sealed class SessionTests(DatabaseFixture fixture)
         {
             server.Clock.JumpAhead(TimeSpan.FromDays(1));
             using HttpResponseMessage answer = await browser.GetAsync("/api/sessions/current");
-            bool isSentAgain = answer.Headers.TryGetValues(HeaderNames.SetCookie, out IEnumerable<string>? cookies)
-                && cookies.Any(cookie => cookie.StartsWith(TestBrowser.SessionCookie, StringComparison.Ordinal));
-            Assert.False(isSentAgain);
         }
 
         string? emailOnDay13 = await ReadEmailWithAsync(server, session);
@@ -79,9 +100,17 @@ public sealed class SessionTests(DatabaseFixture fixture)
         Assert.Equal("ada@example.invalid", await ada.ReadSignedInEmailAsync());
         Assert.Equal("bob@example.invalid", await bob.ReadSignedInEmailAsync());
         Assert.Null(await visitor.ReadSignedInEmailAsync());
-        Assert.Equal(
-            TestServerHost.StaffContactEmail,
-            (await visitor.ReadStateAsync()).GetProperty("staffContactEmail").GetString());
+    }
+
+    [Fact]
+    public async Task State_NamesTheStaffsAddress_WithoutASignIn()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser visitor = server.OpenBrowser();
+
+        string? address = (await visitor.ReadStateAsync()).GetProperty("staffContactEmail").GetString();
+
+        Assert.Equal(TestServerHost.StaffContactEmail, address);
     }
 
     private static async Task<string?> ReadEmailWithAsync(TestServerHost server, string session)

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Paramorph.Identity.Models;
 using Paramorph.Identity.Services;
 using System.Net;
@@ -35,14 +36,51 @@ public sealed class ResendEmailSenderTests
         Assert.Single(service.Calls.Select(call => call.IdempotencyKey).Distinct());
     }
 
-    private static async Task SendAsync(FakeEmailService service)
+    [Fact]
+    public async Task SendAsync_GivesUpAfterItsLongestTime_WhenTheServiceHangs()
+    {
+        FakeTimeProvider clock = new();
+        using HangingService service = new();
+        Task sending = SendAsync(service, clock);
+
+        clock.Advance(ResendEmailSender.LongestTime / 2);
+        await service.SecondCall.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        bool isEarly = sending.IsCompleted;
+        clock.Advance(ResendEmailSender.LongestTime / 2);
+
+        await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.False(isEarly);
+    }
+
+    private static async Task SendAsync(HttpMessageHandler service, TimeProvider? clock = null)
     {
         using HttpClient client = new(service, disposeHandler: false);
         ResendEmailSender sender = new(
             client,
             NullLogger<ResendEmailSender>.Instance,
-            new EmailServiceSettings("test-key-not-real", "hello@example.invalid"));
-        await sender.SendAsync(_email, TestContext.Current.CancellationToken);
+            new EmailServiceSettings("test-key-not-real", "hello@example.invalid"),
+            clock ?? TimeProvider.System);
+        await sender.SendAsync(_email);
+    }
+
+    private sealed class HangingService : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource _secondCall = new();
+        private int _callCount;
+
+        internal Task SecondCall => _secondCall.Task;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (++_callCount == 2)
+            {
+                _secondCall.SetResult();
+            }
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("It never answers.");
+        }
     }
 
     private sealed class FakeEmailService(HttpStatusCode? answer) : HttpMessageHandler

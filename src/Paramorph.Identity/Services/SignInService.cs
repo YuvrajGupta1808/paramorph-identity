@@ -1,13 +1,16 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Paramorph.Identity.Models;
+using Paramorph.Identity.Repositories;
 using Paramorph.Identity.Utils;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 
 namespace Paramorph.Identity.Services;
 
 /// <summary>Signs people in with an email address and a password, and signs them out.</summary>
 internal sealed class SignInService(
+    AccountRepository accountRepository,
     ILogger<SignInService> logger,
     PasswordTurns passwordTurns,
     ResponsePacer responsePacer,
@@ -32,11 +35,17 @@ internal sealed class SignInService(
     internal Task SignOutAsync() => signInManager.SignOutAsync();
 
     /// <summary>Ends every session of an account, in all browsers.</summary>
-    /// <param name="account">The account of the session.</param>
-    /// <returns>A task that ends once the sessions are no longer valid.</returns>
+    /// <param name="user">The signed-in person.</param>
+    /// <returns>False when the account is gone.</returns>
     /// <exception cref="InvalidOperationException">Identity could not store the change.</exception>
-    internal async Task SignOutEverywhereAsync(Account account)
+    internal async Task<bool> TrySignOutEverywhereAsync(ClaimsPrincipal user)
     {
+        Account? account = await userManager.GetUserAsync(user);
+        if (account is null)
+        {
+            return false;
+        }
+
         IdentityResult result = await userManager.UpdateSecurityStampAsync(account);
         if (!result.Succeeded)
         {
@@ -45,6 +54,7 @@ internal sealed class SignInService(
 
         await signInManager.SignOutAsync();
         logger.SignedOutEverywhere(account.Id);
+        return true;
     }
 
     private async Task<SignInStatus> TakeTurnAsync(
@@ -60,7 +70,7 @@ internal sealed class SignInService(
     private async Task<SignInStatus> CheckAsync(string email, string password)
     {
         // Read only after the turn has come. An account read before would not know about the latest wrong tries.
-        Account? account = await userManager.FindByEmailAsync(email);
+        Account? account = await accountRepository.FindLatestAsync(email);
         if (account is null)
         {
             return SignInStatus.Failed;

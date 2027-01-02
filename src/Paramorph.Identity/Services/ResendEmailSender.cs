@@ -7,22 +7,28 @@ namespace Paramorph.Identity.Services;
 
 /// <summary>Sends emails through the service Resend.</summary>
 internal sealed class ResendEmailSender(
-    HttpClient httpClient, ILogger<ResendEmailSender> logger, EmailServiceSettings settings) : IAccountEmailSender
+    HttpClient httpClient,
+    ILogger<ResendEmailSender> logger,
+    EmailServiceSettings settings,
+    TimeProvider timeProvider) : IAccountEmailSender
 {
     private const string IdempotencyHeader = "Idempotency-Key";
     private const int MaxTries = 2;
+    private const double TryTimeoutSeconds = 1.5;
     private static readonly Uri _emailsUrl = new("https://api.resend.com/emails");
-    private static readonly TimeSpan _tryTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the sending takes at most, with both tries.</summary>
+    internal static TimeSpan LongestTime { get; } = TimeSpan.FromSeconds(MaxTries * TryTimeoutSeconds);
 
     /// <inheritdoc />
-    public async Task SendAsync(AccountEmail email, CancellationToken cancellationToken)
+    public async Task SendAsync(AccountEmail email)
     {
         // The service sends an email with the same key only once, so a second try never makes a second email.
         string idempotencyKey = Guid.CreateVersion7().ToString();
         string? failure = null;
         for (int tryNumber = 1; tryNumber <= MaxTries; tryNumber++)
         {
-            failure = await TrySendAsync(email, idempotencyKey, cancellationToken);
+            failure = await TrySendAsync(email, idempotencyKey);
             if (failure is null)
             {
                 return;
@@ -32,11 +38,9 @@ internal sealed class ResendEmailSender(
         logger.EmailFailed(email.AccountId, failure!);
     }
 
-    private async Task<string?> TrySendAsync(
-        AccountEmail email, string idempotencyKey, CancellationToken cancellationToken)
+    private async Task<string?> TrySendAsync(AccountEmail email, string idempotencyKey)
     {
-        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_tryTimeout);
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(TryTimeoutSeconds), timeProvider);
         try
         {
             using HttpRequestMessage request = CreateRequest(email, idempotencyKey);
@@ -47,7 +51,7 @@ internal sealed class ResendEmailSender(
         {
             return $"the service could not be reached ({exception.HttpRequestError})";
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             return "the service did not answer in time";
         }

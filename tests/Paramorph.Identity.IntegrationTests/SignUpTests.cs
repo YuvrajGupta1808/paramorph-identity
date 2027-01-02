@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Paramorph.Identity.IntegrationTests.Setup;
+using Paramorph.Identity.Services;
+using System.Diagnostics;
 using System.Net;
 
 namespace Paramorph.Identity.IntegrationTests;
@@ -100,84 +103,181 @@ public sealed class SignUpTests(DatabaseFixture fixture)
     }
 
     [Fact]
-    public async Task Link_StillWorks_AfterASecondOneWasAskedFor_ButNotAfterANewPassword()
+    public async Task Link_StillWorks_AfterASecondOneWasAskedFor()
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser browser = server.OpenBrowser();
-        using HttpResponseMessage first = await browser.PostAsync("/api/accounts", new { email = TestAccounts.Email });
-        string firstToken = server.Mailbox.ReadNewestToken();
-        using HttpResponseMessage second = await browser.PostAsync("/api/accounts", new { email = TestAccounts.Email });
-        string secondToken = server.Mailbox.ReadNewestToken();
+        string firstToken = await AskForLinkAsync(server, browser, "/api/accounts");
+        await AskForLinkAsync(server, browser, "/api/accounts");
 
-        using HttpResponseMessage firstUse =
+        using HttpResponseMessage answer =
             await browser.SetPasswordAsync(TestAccounts.Email, firstToken, TestAccounts.Password);
-        using HttpResponseMessage secondUse =
-            await browser.SetPasswordAsync(TestAccounts.Email, secondToken, NewPassword);
 
-        Assert.Equal(HttpStatusCode.NoContent, firstUse.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, secondUse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
     }
 
     [Fact]
-    public async Task Link_StaysValidAndNothingIsSaved_WhenThePasswordIsRefused()
+    public async Task Link_DoesNotWork_AfterANewPasswordThroughAnotherOne()
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser browser = server.OpenBrowser();
-        using HttpResponseMessage signUp =
-            await browser.PostAsync("/api/accounts", new { email = TestAccounts.Email });
-        string token = server.Mailbox.ReadNewestToken();
+        string firstToken = await AskForLinkAsync(server, browser, "/api/accounts");
+        string secondToken = await AskForLinkAsync(server, browser, "/api/accounts");
+        using HttpResponseMessage firstUse =
+            await browser.SetPasswordAsync(TestAccounts.Email, firstToken, TestAccounts.Password);
 
+        using HttpResponseMessage answer =
+            await browser.SetPasswordAsync(TestAccounts.Email, secondToken, NewPassword);
+
+        Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+    }
+
+    [Fact]
+    public async Task Link_StaysValid_WhenThePasswordIsRefused()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = server.OpenBrowser();
+        string token = await AskForLinkAsync(server, browser, "/api/accounts");
         using HttpResponseMessage refused = await browser.SetPasswordAsync(TestAccounts.Email, token, "too short");
-        object? isConfirmed = await server.QueryAsync("SELECT is_email_confirmed FROM identity.accounts");
+
         using HttpResponseMessage accepted =
             await browser.SetPasswordAsync(TestAccounts.Email, token, TestAccounts.Password);
 
-        Assert.Contains("password-not-allowed", await ReadBodyAsync(refused), StringComparison.Ordinal);
-        Assert.False((bool)isConfirmed!);
         Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
     }
 
     [Fact]
-    public async Task NewPassword_SignsInHere_SignsOutElsewhere_AndEndsAPause()
+    public async Task Link_ConfirmsNothing_WhenThePasswordIsRefused()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = server.OpenBrowser();
+        string token = await AskForLinkAsync(server, browser, "/api/accounts");
+
+        using HttpResponseMessage refused = await browser.SetPasswordAsync(TestAccounts.Email, token, "too short");
+
+        Assert.Contains("password-not-allowed", await ReadBodyAsync(refused), StringComparison.Ordinal);
+        Assert.Equal(false, await server.QueryAsync("SELECT is_email_confirmed FROM identity.accounts"));
+    }
+
+    [Fact]
+    public async Task LinkRequest_TakesAsLong_ForAKnownAndAnUnknownAddress_WhenTheEmailServiceHangs()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = await server.SignUpAsync();
+        server.Mailbox.SendingTime = ResendEmailSender.LongestTime;
+
+        TimeSpan known = await MeasureLinkRequestAsync(browser, TestAccounts.Email);
+        TimeSpan unknown = await MeasureLinkRequestAsync(browser, "nobody@example.invalid");
+
+        Assert.InRange(known - unknown, TimeSpan.FromSeconds(-0.5), TimeSpan.FromSeconds(0.5));
+    }
+
+    [Fact]
+    public async Task LinkLifetime_IsTheOneThatTheEmailNames()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+
+        TimeSpan lifetime =
+            server.Services.GetRequiredService<IOptions<DataProtectionTokenProviderOptions>>().Value.TokenLifespan;
+
+        Assert.Equal(TimeSpan.FromHours(3), lifetime);
+        Assert.Equal(AccountEmailWriter.LinkLifetime, lifetime);
+    }
+
+    [Fact]
+    public async Task NewPassword_SignsInHere()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser firstBrowser = await server.SignUpAsync();
+        using TestBrowser browser = server.OpenBrowser();
+
+        await ChooseNewPasswordAsync(server, browser);
+
+        Assert.Equal(TestAccounts.Email, await browser.ReadSignedInEmailAsync());
+    }
+
+    [Fact]
+    public async Task NewPassword_SignsOutEveryOtherBrowser()
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser otherBrowser = await server.SignUpAsync();
         using TestBrowser browser = server.OpenBrowser();
-        using HttpResponseMessage link =
-            await browser.PostAsync("/api/password-reset-links", new { email = TestAccounts.Email });
-        await server.QueryAsync("UPDATE identity.accounts SET lockout_ends_at = now() + interval '5 minutes'");
 
-        using HttpResponseMessage reset = await browser.SetPasswordAsync(
-            TestAccounts.Email, server.Mailbox.ReadNewestToken(), NewPassword);
+        await ChooseNewPasswordAsync(server, browser);
 
-        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
-        Assert.Equal(TestAccounts.Email, await browser.ReadSignedInEmailAsync());
         Assert.Null(await otherBrowser.ReadSignedInEmailAsync());
-        using HttpResponseMessage oldPassword =
-            await otherBrowser.SignInAsync(TestAccounts.Email, TestAccounts.Password);
-        using HttpResponseMessage newPassword = await otherBrowser.SignInAsync(TestAccounts.Email, NewPassword);
-        Assert.Equal(HttpStatusCode.Unauthorized, oldPassword.StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, newPassword.StatusCode);
     }
 
     [Theory]
-    [InlineData("6 days", "3 days", 2)]
-    [InlineData("8 days", "1 hour", 2)]
-    [InlineData("8 days", "3 days", 1)]
+    [InlineData(TestAccounts.Password, HttpStatusCode.Unauthorized)]
+    [InlineData(NewPassword, HttpStatusCode.NoContent)]
+    public async Task NewPassword_ReplacesTheOldOne(string password, HttpStatusCode expected)
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = await server.SignUpAsync();
+        await ChooseNewPasswordAsync(server, browser);
+
+        using HttpResponseMessage answer = await browser.SignInAsync(TestAccounts.Email, password);
+
+        Assert.Equal(expected, answer.StatusCode);
+    }
+
+    [Fact]
+    public async Task NewPassword_EndsAPause()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = await server.SignUpAsync();
+        await server.QueryAsync("UPDATE identity.accounts SET lockout_ends_at = now() + interval '5 minutes'");
+
+        await ChooseNewPasswordAsync(server, browser);
+
+        using HttpResponseMessage answer = await browser.SignInAsync(TestAccounts.Email, NewPassword);
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(6, 3, 2)]
+    [InlineData(8, 0, 2)]
+    [InlineData(8, 3, 1)]
     public async Task SignUp_DeletesAnUnconfirmedAccount_OnlyWhenItAndItsLastLinkAreOld(
-        string accountAge, string linkAge, long expectedAccounts)
+        int accountAgeDays, int linkAgeDays, long expectedAccounts)
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser browser = server.OpenBrowser();
         using HttpResponseMessage oldSignUp =
             await browser.PostAsync("/api/accounts", new { email = "old@example.invalid" });
-        await server.QueryAsync($"UPDATE identity.accounts SET created_at = now() - interval '{accountAge}'");
-        await server.QueryAsync($"UPDATE identity.email_sends SET sent_at = now() - interval '{linkAge}'");
+        await server.QueryAsync(
+            "UPDATE identity.accounts SET created_at = now() - $1", TimeSpan.FromDays(accountAgeDays));
+        await server.QueryAsync(
+            "UPDATE identity.email_sends SET sent_at = now() - $1", TimeSpan.FromDays(linkAgeDays));
 
         using HttpResponseMessage signUp =
             await browser.PostAsync("/api/accounts", new { email = TestAccounts.Email });
 
         Assert.Equal(expectedAccounts, await server.QueryAsync("SELECT count(*) FROM identity.accounts"));
+    }
+
+    private static async Task<string> AskForLinkAsync(TestServerHost server, TestBrowser browser, string path)
+    {
+        using HttpResponseMessage answer = await browser.PostAsync(path, new { email = TestAccounts.Email });
+        Assert.Equal(HttpStatusCode.Accepted, answer.StatusCode);
+        return server.Mailbox.ReadNewestToken();
+    }
+
+    private static async Task ChooseNewPasswordAsync(TestServerHost server, TestBrowser browser)
+    {
+        string token = await AskForLinkAsync(server, browser, "/api/password-reset-links");
+        using HttpResponseMessage answer = await browser.SetPasswordAsync(TestAccounts.Email, token, NewPassword);
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+    }
+
+    private static async Task<TimeSpan> MeasureLinkRequestAsync(TestBrowser browser, string email)
+    {
+        string antiForgeryToken = await browser.ReadAntiForgeryTokenAsync();
+        long start = Stopwatch.GetTimestamp();
+        using HttpResponseMessage answer = await browser.SendAsync(
+            HttpMethod.Post, "/api/password-reset-links", new { email }, antiForgeryToken);
+        return Stopwatch.GetElapsedTime(start);
     }
 
     private static Task<string> ReadBodyAsync(HttpResponseMessage answer) =>

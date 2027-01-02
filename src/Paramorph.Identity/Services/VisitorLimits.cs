@@ -8,12 +8,17 @@ namespace Paramorph.Identity.Services;
 /// </summary>
 internal sealed class VisitorLimits : IDisposable
 {
+    private const int MaxEmailsPerDay = 10;
+    private const int MaxNewAccountsPerHour = 10;
+    private const int MaxRequestsPerMinute = 120;
+    private const int MaxSignInsPerMinute = 10;
+
     private readonly Dictionary<VisitorLimit, PartitionedRateLimiter<string>> _limiters = new()
     {
-        [VisitorLimit.AnyRequest] = CreateLimiter(maxRequests: 120, TimeSpan.FromMinutes(1)),
-        [VisitorLimit.Email] = CreateLimiter(maxRequests: 10, TimeSpan.FromDays(1)),
-        [VisitorLimit.NewAccount] = CreateLimiter(maxRequests: 10, TimeSpan.FromHours(1)),
-        [VisitorLimit.SignIn] = CreateLimiter(maxRequests: 10, TimeSpan.FromMinutes(1)),
+        [VisitorLimit.AnyRequest] = CreateLimiter(MaxRequestsPerMinute, TimeSpan.FromMinutes(1)),
+        [VisitorLimit.Email] = CreateLimiter(MaxEmailsPerDay, TimeSpan.FromDays(1)),
+        [VisitorLimit.NewAccount] = CreateLimiter(MaxNewAccountsPerHour, TimeSpan.FromHours(1)),
+        [VisitorLimit.SignIn] = CreateLimiter(MaxSignInsPerMinute, TimeSpan.FromMinutes(1)),
     };
 
     /// <inheritdoc />

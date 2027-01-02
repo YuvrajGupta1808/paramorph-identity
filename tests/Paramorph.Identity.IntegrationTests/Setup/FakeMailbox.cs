@@ -12,10 +12,13 @@ internal sealed partial class FakeMailbox : IAccountEmailSender
 
     internal IReadOnlyCollection<AccountEmail> Emails => _emails;
 
-    public Task SendAsync(AccountEmail email, CancellationToken cancellationToken)
+    /// <summary>How long the service takes for each email.</summary>
+    internal TimeSpan SendingTime { get; set; } = TimeSpan.Zero;
+
+    public async Task SendAsync(AccountEmail email)
     {
+        await Task.Delay(SendingTime);
         _emails.Enqueue(email);
-        return Task.CompletedTask;
     }
 
     /// <summary>Reads the secret from the link in the newest email.</summary>

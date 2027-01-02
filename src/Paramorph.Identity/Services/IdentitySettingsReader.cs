@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Paramorph.Identity.Models;
 using Paramorph.Identity.Utils;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -15,6 +16,8 @@ public sealed class IdentitySettingsReader
     private const string EmailApiKeyName = "PARAMORPH_EMAIL_API_KEY";
     private const string EmailFromName = "PARAMORPH_EMAIL_FROM";
     private const string KeyCertificateName = "PARAMORPH_KEY_CERTIFICATE";
+    private const string PasswordEmailsPerDayName = "PARAMORPH_PASSWORD_EMAILS_PER_DAY";
+    private const string SignUpEmailsPerDayName = "PARAMORPH_SIGN_UP_EMAILS_PER_DAY";
     private const string StaffContactEmailName = "PARAMORPH_STAFF_CONTACT_EMAIL";
 
     private readonly IConfiguration _configuration;
@@ -43,6 +46,9 @@ public sealed class IdentitySettingsReader
     {
         Uri? appUrl = ReadAppUrl();
         string? databaseConnection = ReadDatabaseConnection();
+        EmailLimits emailLimits = new(
+            PasswordLinksPerDay: ReadCount(PasswordEmailsPerDayName),
+            SignUpLinksPerDay: ReadCount(SignUpEmailsPerDayName));
         EmailServiceSettings? emailService = ReadEmailService();
         X509Certificate2? keyCertificate = ReadKeyCertificate();
         string? staffContactEmail = ReadAddress(StaffContactEmailName);
@@ -56,6 +62,7 @@ public sealed class IdentitySettingsReader
         {
             AppUrl = appUrl,
             DatabaseConnection = databaseConnection,
+            EmailLimits = emailLimits,
             EmailService = emailService,
             KeyCertificate = keyCertificate,
             StaffContactEmail = staffContactEmail,
@@ -74,6 +81,18 @@ public sealed class IdentitySettingsReader
         return isUrl && url!.Scheme == Uri.UriSchemeHttps && url.PathAndQuery == "/" && url.Fragment.Length == 0
             ? url
             : Refuse<Uri>(AppUrlName);
+    }
+
+    private int ReadCount(string name)
+    {
+        bool isCount = int.TryParse(
+            _configuration[name], NumberStyles.None, CultureInfo.InvariantCulture, out int count);
+        if (!isCount)
+        {
+            Refuse<string>(name);
+        }
+
+        return count;
     }
 
     private string? ReadDatabaseConnection()

@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Paramorph.Identity.Models;
 using Paramorph.Identity.Services;
@@ -29,16 +28,12 @@ internal static class SessionRoutes
         IAntiforgery antiforgery,
         HttpContext httpContext,
         IdentitySettings settings,
-        SignInMethodReader signInMethodReader,
-        UserManager<Account> userManager)
+        SessionAccountReader sessionAccountReader)
     {
-        Account? account = await userManager.GetUserAsync(httpContext.User);
-        SessionAccount? sessionAccount = account is null
-            ? null
-            : new SessionAccount(account.Email!, await signInMethodReader.ReadAsync(account));
-        string csrfToken = antiforgery.GetAndStoreTokens(httpContext).RequestToken
-            ?? throw new InvalidOperationException("The framework made no CSRF token.");
-        return TypedResults.Ok(new SessionState(sessionAccount, csrfToken, settings.StaffContactEmail));
+        SessionAccount? sessionAccount = await sessionAccountReader.ReadAsync(httpContext.User);
+        string antiForgeryToken = antiforgery.GetAndStoreTokens(httpContext).RequestToken
+            ?? throw new InvalidOperationException("The framework made no anti-forgery token.");
+        return TypedResults.Ok(new SessionState(sessionAccount, antiForgeryToken, settings.StaffContactEmail));
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> SignInAsync(
@@ -68,15 +63,8 @@ internal static class SessionRoutes
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> SignOutEverywhereAsync(
-        HttpContext httpContext, SignInService service, UserManager<Account> userManager)
-    {
-        Account? account = await userManager.GetUserAsync(httpContext.User);
-        if (account is null)
-        {
-            return ApiProblem.SignInNeeded();
-        }
-
-        await service.SignOutEverywhereAsync(account);
-        return TypedResults.NoContent();
-    }
+        HttpContext httpContext, SignInService service) =>
+        await service.TrySignOutEverywhereAsync(httpContext.User)
+            ? TypedResults.NoContent()
+            : ApiProblem.SignInNeeded();
 }

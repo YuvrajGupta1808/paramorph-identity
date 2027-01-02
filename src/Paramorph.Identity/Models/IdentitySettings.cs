@@ -11,7 +11,10 @@ public sealed record IdentitySettings
     /// <summary>How to reach the database as the user with the fewest rights.</summary>
     public required string DatabaseConnection { get; init; }
 
-    /// <summary>The email service, or null on one computer, where emails go to the log.</summary>
+    /// <summary>How many emails may go out in a day.</summary>
+    public required EmailLimits EmailLimits { get; init; }
+
+    /// <summary>The email service, or null on one computer, where emails go to a folder.</summary>
     public EmailServiceSettings? EmailService { get; init; }
 
     /// <summary>Seals the keys for cookies and links, or null on one computer.</summary>

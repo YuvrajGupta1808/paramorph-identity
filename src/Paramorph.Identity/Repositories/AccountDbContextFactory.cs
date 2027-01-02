@@ -13,7 +13,7 @@ internal sealed class AccountDbContextFactory : IDesignTimeDbContextFactory<Acco
     public AccountDbContext CreateDbContext(string[] args)
     {
         DbContextOptionsBuilder<AccountDbContext> options = new();
-        DatabaseConnector.Connect(options, UnusedConnection);
+        DatabaseConnector.ConnectForMigrations(options, UnusedConnection);
         return new AccountDbContext(options.Options);
     }
 }

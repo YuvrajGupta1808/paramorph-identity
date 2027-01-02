@@ -42,7 +42,26 @@ dotnet ef migrations add NameOfTheChange --project src/Paramorph.Identity --outp
 dotnet format
 ```
 
-`database/create-users.sql` makes the two database users. The server reads and writes rows, and only the migrations may change tables.
+### What a server needs
+
+It reads the settings with `IdentitySettingsReader.Read`, and passes them to `AddParamorphIdentity`. Then it calls `UseParamorphIdentity` and `MapParamorphIdentity`. Before a new version starts, `IdentityDatabase.MigrateAsync` brings the tables up to date, with the connection of the user `server_migrations`.
+
+| Setting | Example | What it is |
+| --- | --- | --- |
+| `PARAMORPH_APP_URL` | `https://app.example.invalid` | The only address that may call the API |
+| `PARAMORPH_DATABASE_CONNECTION` | `Host=localhost;Database=paramorph;Username=server_app;Password=test-password-not-real` | The database, as the user `server_app` |
+| `PARAMORPH_EMAIL_API_KEY` | `test-key-not-real` | The key of the email service Resend |
+| `PARAMORPH_EMAIL_FROM` | `hello@example.invalid` | The sender of the emails |
+| `PARAMORPH_KEY_CERTIFICATE` | `-----BEGIN CERTIFICATE-----` and so on | One PEM text that holds both the certificate and its private key. It seals the keys for cookies and links |
+| `PARAMORPH_PASSWORD_EMAILS_PER_DAY` | `20` | Links for a new password in a day, for all accounts together |
+| `PARAMORPH_SIGN_UP_EMAILS_PER_DAY` | `40` | Links for a sign-up in a day, for all accounts together |
+| `PARAMORPH_STAFF_CONTACT_EMAIL` | `staff@example.invalid` | The address people write to for help |
+
+On one computer (`isDevelopment`) the two for emails and the certificate may be missing. Emails then go to files in the folder `.emails` beside the server, which git ignores.
+
+Behind a proxy, the server has to set the visitor's own address before `UseParamorphIdentity`. Otherwise all visitors count as one.
+
+`database/create-users.sql` makes the two database users. It sets no passwords, and its first lines say how to do that. The server reads and writes rows, and only the migrations may change tables.
 
 ## How it fits with the other repos
 

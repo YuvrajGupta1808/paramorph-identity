@@ -23,14 +23,14 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser visitor = server.OpenBrowser();
-        string csrfToken = await visitor.ReadCsrfTokenAsync();
+        string antiForgeryToken = await visitor.ReadAntiForgeryTokenAsync();
 
         string[] openRoutes = [.. ReadRoutes(server)
             .Where(route => route.Metadata.GetMetadata<IAllowAnonymous>() is not null).Select(Describe)];
         foreach (RouteEndpoint route in ReadRoutes(server).Where(route => !_openRoutes.Contains(Describe(route))))
         {
             using HttpResponseMessage answer =
-                await visitor.SendAsync(ReadMethod(route), ReadPath(route), body: null, csrfToken);
+                await visitor.SendAsync(ReadMethod(route), ReadPath(route), body: null, antiForgeryToken);
             Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
         }
 
@@ -47,11 +47,11 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser ada = await server.SignUpAsync("ada@example.invalid");
         using TestBrowser bob = await server.SignUpAsync("bob@example.invalid");
-        string? csrfToken = trick switch
+        string? antiForgeryToken = trick switch
         {
             "no token" => null,
-            "token of somebody else" => await bob.ReadCsrfTokenAsync(),
-            _ => await ada.ReadCsrfTokenAsync(),
+            "token of somebody else" => await bob.ReadAntiForgeryTokenAsync(),
+            _ => await ada.ReadAntiForgeryTokenAsync(),
         };
         string? origin = trick switch
         {
@@ -65,7 +65,7 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
             // Every body is readable, so that only the missing trust can stop the request.
             object? body = ReadMethod(route) == HttpMethod.Post ? new { email = "ada@example.invalid" } : null;
             using HttpResponseMessage answer =
-                await ada.SendAsync(ReadMethod(route), ReadPath(route), body, csrfToken, origin);
+                await ada.SendAsync(ReadMethod(route), ReadPath(route), body, antiForgeryToken, origin);
             string text = await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.Forbidden, answer.StatusCode);
             Assert.Contains("request-not-trusted", text, StringComparison.Ordinal);
@@ -83,7 +83,7 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
         using TestBrowser browser = server.OpenBrowser();
 
         using HttpResponseMessage answer = await browser.SendAsync(
-            HttpMethod.Get, "/api/sessions/current", body: null, csrfToken: null, origin);
+            HttpMethod.Get, "/api/sessions/current", body: null, antiForgeryToken: null, origin);
 
         Assert.Equal(isExpected, answer.Headers.Contains("Access-Control-Allow-Origin"));
     }
@@ -101,6 +101,55 @@ public sealed class RequestRulesTests(DatabaseFixture fixture)
         Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
         Assert.Contains("request-not-valid", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Exception", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LinkRequests_AreRefused_AfterTenOfOneVisitor()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = server.OpenBrowser();
+        string antiForgeryToken = await browser.ReadAntiForgeryTokenAsync();
+
+        HttpResponseMessage[] answers = await Task.WhenAll(Enumerable.Range(0, 11).Select(number =>
+            browser.SendAsync(
+                HttpMethod.Post,
+                number % 2 == 0 ? "/api/accounts" : "/api/password-reset-links",
+                new { email = $"visitor{number}@example.invalid" },
+                antiForgeryToken)));
+
+        Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task Requests_AreRefused_After120OfOneVisitorInAMinute()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser browser = server.OpenBrowser();
+
+        HttpResponseMessage[] answers = await Task.WhenAll(
+            Enumerable.Range(0, 121).Select(_ => browser.GetAsync("/api/sessions/current")));
+
+        Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.TooManyRequests);
+    }
+
+    [Theory]
+    [InlineData(16 * 1024, HttpStatusCode.Forbidden)]
+    [InlineData((16 * 1024) + 1, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task Body_IsReadOnlyUpTo16Kilobytes(int bodyBytes, HttpStatusCode expected)
+    {
+        await using TestServerHost server = await TestServerHost.StartOnNetworkAsync(fixture);
+        using HttpClient client = new() { BaseAddress = server.NetworkAddress };
+        client.DefaultRequestHeaders.Add(TestBrowser.AddressHeader, "10.0.0.1");
+        const string Start = "{\"email\":\"";
+        const string End = "\"}";
+        string body = Start + new string('a', bodyBytes - Start.Length - End.Length) + End;
+        using StringContent content = new(body, mediaType: new("application/json"));
+
+        using HttpResponseMessage answer = await client.PostAsync(
+            new Uri("/api/accounts", UriKind.Relative), content, TestContext.Current.CancellationToken);
+
+        // A body that was read gets the next refusal: the anti-forgery token is missing.
+        Assert.Equal(expected, answer.StatusCode);
     }
 
     [Fact]

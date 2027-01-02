@@ -31,6 +31,21 @@ public sealed class GuessingTests(DatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task SignIn_ChecksNoMorePasswords_WhenTheBrowserIsAlreadySignedIn()
+    {
+        await using TestServerHost server = await TestServerHost.StartAsync(fixture);
+        using TestBrowser owner = await server.SignUpAsync();
+        Guid accountId = (Guid)(await server.QueryAsync("SELECT id FROM identity.accounts"))!;
+
+        for (int round = 0; round < 3; round++)
+        {
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => GuessWithSessionAsync(server, owner)));
+        }
+
+        Assert.Equal(MaxChecksBeforePause, CountingPasswordHasher.ChecksByAccount[accountId]);
+    }
+
+    [Fact]
     public async Task SignIn_GivesTheSameStatuses_ForAKnownAndAnUnknownAddress_WhenTenArriveTogether()
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
@@ -69,14 +84,14 @@ public sealed class GuessingTests(DatabaseFixture fixture)
     {
         await using TestServerHost server = await TestServerHost.StartAsync(fixture);
         using TestBrowser browser = server.OpenBrowser();
-        string csrfToken = await browser.ReadCsrfTokenAsync();
+        string antiForgeryToken = await browser.ReadAntiForgeryTokenAsync();
 
         HttpResponseMessage[] answers = await Task.WhenAll(Enumerable.Range(0, 11).Select(number =>
             browser.SendAsync(
                 HttpMethod.Post,
                 "/api/sessions",
                 new { email = $"visitor{number}@example.invalid", password = WrongPassword },
-                csrfToken)));
+                antiForgeryToken)));
 
         HttpResponseMessage refused =
             Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.TooManyRequests);
@@ -85,10 +100,10 @@ public sealed class GuessingTests(DatabaseFixture fixture)
 
     private static async Task<string> FailAsync(TestBrowser browser, string email)
     {
-        string csrfToken = await browser.ReadCsrfTokenAsync();
+        string antiForgeryToken = await browser.ReadAntiForgeryTokenAsync();
         long start = Stopwatch.GetTimestamp();
         using HttpResponseMessage answer = await browser.SendAsync(
-            HttpMethod.Post, "/api/sessions", new { email, password = WrongPassword }, csrfToken);
+            HttpMethod.Post, "/api/sessions", new { email, password = WrongPassword }, antiForgeryToken);
         Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
         Assert.True(Stopwatch.GetElapsedTime(start) >= TimeSpan.FromMilliseconds(950), "The answer came too early.");
         string body = await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -104,13 +119,20 @@ public sealed class GuessingTests(DatabaseFixture fixture)
         return answer.StatusCode;
     }
 
+    private static async Task GuessWithSessionAsync(TestServerHost server, TestBrowser owner)
+    {
+        using TestBrowser guesser = server.OpenBrowser();
+        guesser.CopySession(owner.SessionCookieValue!);
+        using HttpResponseMessage answer = await guesser.SignInAsync(TestAccounts.Email, WrongPassword);
+    }
+
     private static async Task<HttpStatusCode[]> GuessTogetherAsync(TestServerHost server, string email)
     {
         TestBrowser[] guessers = [.. Enumerable.Range(0, 10).Select(_ => server.OpenBrowser())];
-        string[] csrfTokens = await Task.WhenAll(guessers.Select(guesser => guesser.ReadCsrfTokenAsync()));
-        HttpResponseMessage[] answers = await Task.WhenAll(guessers.Zip(csrfTokens, (guesser, csrfToken) =>
+        string[] antiForgeryTokens = await Task.WhenAll(guessers.Select(guesser => guesser.ReadAntiForgeryTokenAsync()));
+        HttpResponseMessage[] answers = await Task.WhenAll(guessers.Zip(antiForgeryTokens, (guesser, antiForgeryToken) =>
             guesser.SendAsync(
-                HttpMethod.Post, "/api/sessions", new { email, password = WrongPassword }, csrfToken)));
+                HttpMethod.Post, "/api/sessions", new { email, password = WrongPassword }, antiForgeryToken)));
         return [.. answers.Select(answer => answer.StatusCode)];
     }
 

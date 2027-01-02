@@ -21,11 +21,11 @@ public static class IdentityServices
     /// <summary>The name of the rule that lets only the app call the API from another address.</summary>
     internal const string AppOriginPolicy = "paramorph-app";
 
-    /// <summary>The header that carries the CSRF token.</summary>
-    internal const string CsrfHeader = "X-CSRF-TOKEN";
+    /// <summary>The header that carries the anti-forgery token.</summary>
+    private const string AntiForgeryHeader = "X-Anti-Forgery-Token";
 
     private const string ApplicationName = "paramorph";
-    private const string CsrfCookie = "__Host-paramorph-csrf";
+    private const string AntiForgeryCookie = "__Host-paramorph-anti-forgery";
 
     // OWASP's number for PBKDF2 with HMAC-SHA512, which Identity uses. Its own default is 100,000.
     private const int PasswordHashRounds = 220_000;
@@ -65,6 +65,7 @@ public static class IdentityServices
         services.AddScoped<AccountRepository>();
         services.AddScoped<EmailSendRepository>();
         services.AddScoped<PasswordLinkService>();
+        services.AddScoped<SessionAccountReader>();
         services.AddScoped<SignInMethodReader>();
         services.AddScoped<SignInService>();
         services.AddSingleton<PasswordTurns>();
@@ -77,7 +78,7 @@ public static class IdentityServices
         services.AddSingleton<AccountEmailWriter>();
         if (settings.EmailService is null)
         {
-            services.AddSingleton<IAccountEmailSender, LogEmailSender>();
+            services.AddSingleton<IAccountEmailSender, FileEmailSender>();
             return;
         }
 
@@ -101,11 +102,11 @@ public static class IdentityServices
         services.AddAntiforgery(options =>
         {
             options.Cookie.HttpOnly = true;
-            options.Cookie.Name = CsrfCookie;
+            options.Cookie.Name = AntiForgeryCookie;
             options.Cookie.Path = "/";
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-            options.HeaderName = CsrfHeader;
+            options.HeaderName = AntiForgeryHeader;
         });
 
         // A route without a setting of its own is closed.
@@ -114,7 +115,7 @@ public static class IdentityServices
         services.AddCors(options => options.AddPolicy(AppOriginPolicy, policy => policy
             .WithOrigins(settings.AppUrl.GetLeftPart(UriPartial.Authority))
             .WithExposedHeaders("Retry-After")
-            .WithHeaders("Content-Type", CsrfHeader)
+            .WithHeaders("Content-Type", AntiForgeryHeader)
             .WithMethods(HttpMethods.Delete, HttpMethods.Get, HttpMethods.Post)
             .AllowCredentials()));
         services.AddExceptionHandler<ApiExceptionHandler>();

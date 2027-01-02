@@ -5,15 +5,14 @@ using Paramorph.Identity.Models;
 namespace Paramorph.Identity.Repositories;
 
 /// <summary>Counts the emails, so that nobody floods a mailbox or uses up the day's emails.</summary>
-internal sealed class EmailSendRepository(AccountDbContext context, TimeProvider timeProvider)
+internal sealed class EmailSendRepository(
+    AccountDbContext context, IdentitySettings settings, TimeProvider timeProvider)
 {
     // Any fixed number works, as long as nothing else in this database locks the same one.
     private const long CountingLock = 7_268_001;
 
     private const int MaxLinksPerAccountAndDay = 10;
     private const int MaxLinksPerAccountAndHour = 3;
-    private const int MaxPasswordLinksPerDay = 30;
-    private const int MaxSignUpLinksPerDay = 50;
 
     /// <summary>Says whether the emails of a kind are used up for the day, for everybody.</summary>
     /// <param name="kind">What the email is for.</param>
@@ -27,12 +26,16 @@ internal sealed class EmailSendRepository(AccountDbContext context, TimeProvider
         return sentToday >= ReadDailyLimit(kind);
     }
 
-    /// <summary>Asks to send one email, and counts it when it may go out.</summary>
-    /// <param name="accountId">The account that gets the email.</param>
+    /// <summary>
+    /// Asks to send one link. It counts for the day also when no email goes out. Otherwise the day's count would
+    /// tell a stranger which addresses have an account.
+    /// </summary>
+    /// <param name="accountId">The account that gets the email, or null when the address has none.</param>
     /// <param name="kind">What the email is for.</param>
     /// <param name="cancellationToken">Ends the wait for the database.</param>
     /// <returns>Whether it may go out, or which limit stands against it.</returns>
-    internal Task<EmailPermission> RequestAsync(Guid accountId, EmailKind kind, CancellationToken cancellationToken) =>
+    internal Task<EmailPermission> RequestLinkAsync(
+        Guid? accountId, EmailKind kind, CancellationToken cancellationToken) =>
         context.Database.CreateExecutionStrategy().ExecuteAsync(
             cancellation => CountOneAsync(accountId, kind, cancellation), cancellationToken);
 
@@ -44,7 +47,7 @@ internal sealed class EmailSendRepository(AccountDbContext context, TimeProvider
         context.EmailSends.Where(send => send.SentAt < sentBefore).ExecuteDeleteAsync(cancellationToken);
 
     private async Task<EmailPermission> CountOneAsync(
-        Guid accountId, EmailKind kind, CancellationToken cancellationToken)
+        Guid? accountId, EmailKind kind, CancellationToken cancellationToken)
     {
         await using IDbContextTransaction transaction =
             await context.Database.BeginTransactionAsync(cancellationToken);
@@ -57,20 +60,21 @@ internal sealed class EmailSendRepository(AccountDbContext context, TimeProvider
             return EmailPermission.DailyLimitReached;
         }
 
-        if (await IsAccountLimitReachedAsync(accountId, cancellationToken))
-        {
-            return EmailPermission.AccountLimitReached;
-        }
+        bool isAccountFull = accountId is not null
+            && await IsAccountLimitReachedAsync(accountId.Value, cancellationToken);
+
+        // Without the account, so that asking again and again does not keep its mailbox closed.
+        Guid? countedAccountId = isAccountFull ? null : accountId;
 
         // A tracked row would be added twice when the database connection breaks and this runs again.
         await context.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO identity.email_sends (id, account_id, kind, sent_at)
-            VALUES ({Guid.CreateVersion7()}, {accountId}, {kind.ToString()}, {timeProvider.GetUtcNow()})
+            VALUES ({Guid.CreateVersion7()}, {countedAccountId}, {kind.ToString()}, {timeProvider.GetUtcNow()})
             """,
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return EmailPermission.Granted;
+        return isAccountFull ? EmailPermission.AccountLimitReached : EmailPermission.Granted;
     }
 
     private async Task<bool> IsAccountLimitReachedAsync(Guid accountId, CancellationToken cancellationToken)
@@ -86,10 +90,10 @@ internal sealed class EmailSendRepository(AccountDbContext context, TimeProvider
             || sentToday.Count(sentAt => sentAt > oneHourAgo) >= MaxLinksPerAccountAndHour;
     }
 
-    private static int ReadDailyLimit(EmailKind kind) => kind switch
+    private int ReadDailyLimit(EmailKind kind) => kind switch
     {
-        EmailKind.PasswordLink => MaxPasswordLinksPerDay,
-        EmailKind.SignUpLink => MaxSignUpLinksPerDay,
+        EmailKind.PasswordLink => settings.EmailLimits.PasswordLinksPerDay,
+        EmailKind.SignUpLink => settings.EmailLimits.SignUpLinksPerDay,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This kind of email has no limit."),
     };
 }

@@ -11,8 +11,8 @@ internal static partial class AccountLog
     [LoggerMessage(LogLevel.Warning, "The emails of the kind {EmailKind} are used up for the day")]
     internal static partial void EmailsUsedUp(this ILogger logger, string emailKind);
 
-    [LoggerMessage(LogLevel.Information, "Email to {Address} (only on one computer): {Subject}\n{Text}")]
-    internal static partial void EmailWritten(this ILogger logger, string address, string subject, string text);
+    [LoggerMessage(LogLevel.Information, "The email for account {AccountId} is in the file {Path}")]
+    internal static partial void EmailWritten(this ILogger logger, Guid accountId, string path);
 
     [LoggerMessage(LogLevel.Information, "Account {AccountId} chose a new password")]
     internal static partial void PasswordSet(this ILogger logger, Guid accountId);

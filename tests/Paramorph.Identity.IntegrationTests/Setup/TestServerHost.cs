@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,8 @@ internal sealed class TestServerHost : IAsyncDisposable
     internal const string AppOrigin = "https://app.example.invalid";
     internal const string StaffContactEmail = "staff@example.invalid";
 
+    private const string AnyFreePort = "http://127.0.0.1:0";
+
     private readonly string _database;
     private readonly DatabaseFixture _fixture;
     private readonly WebApplication _server;
@@ -32,6 +35,8 @@ internal sealed class TestServerHost : IAsyncDisposable
 
     internal FakeMailbox Mailbox => (FakeMailbox)Services.GetRequiredService<IAccountEmailSender>();
 
+    internal Uri NetworkAddress => new(_server.Urls.Single());
+
     internal IServiceProvider Services => _server.Services;
 
     public ValueTask DisposeAsync() => _server.DisposeAsync();
@@ -41,6 +46,16 @@ internal sealed class TestServerHost : IAsyncDisposable
     {
         string database = await fixture.CreateDatabaseAsync();
         return await StartAsync(fixture, database, fixture.ConnectAsServer(database), configure);
+    }
+
+    /// <summary>
+    /// Starts a server on a real port of this computer. Only there the limit for the size of a body holds.
+    /// </summary>
+    internal static async Task<TestServerHost> StartOnNetworkAsync(DatabaseFixture fixture)
+    {
+        string database = await fixture.CreateDatabaseAsync();
+        return await StartAsync(
+            fixture, database, fixture.ConnectAsServer(database), configure: null, isOnNetwork: true);
     }
 
     /// <summary>Starts a server whose database does not answer.</summary>
@@ -56,18 +71,32 @@ internal sealed class TestServerHost : IAsyncDisposable
 
     internal TestBrowser OpenBrowser(IPAddress address) => new(_server.GetTestServer(), address);
 
-    internal Task<object?> QueryAsync(string sql) => _fixture.ExecuteAsAdministratorAsync(_database, sql);
+    internal Task<object?> QueryAsync(string sql, params object[] values) =>
+        _fixture.ExecuteAsAdministratorAsync(_database, sql, values);
 
     private static async Task<TestServerHost> StartAsync(
-        DatabaseFixture fixture, string database, string connection, Action<IServiceCollection>? configure)
+        DatabaseFixture fixture,
+        string database,
+        string connection,
+        Action<IServiceCollection>? configure,
+        bool isOnNetwork = false)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.UseTestServer();
+        if (isOnNetwork)
+        {
+            builder.WebHost.UseUrls(AnyFreePort);
+        }
+        else
+        {
+            builder.WebHost.UseTestServer();
+        }
+
         builder.Services.AddParamorphIdentity(new IdentitySettings
         {
             AppUrl = new Uri(AppOrigin),
             DatabaseConnection = connection,
+            EmailLimits = new EmailLimits(PasswordLinksPerDay: 20, SignUpLinksPerDay: 40),
             StaffContactEmail = StaffContactEmail,
         });
         builder.Services.Replace(ServiceDescriptor.Singleton<IAccountEmailSender, FakeMailbox>());

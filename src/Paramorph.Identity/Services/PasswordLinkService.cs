@@ -21,7 +21,11 @@ internal sealed class PasswordLinkService(
 {
     private static readonly TimeSpan _countedEmailLifetime = TimeSpan.FromDays(2);
     private static readonly TimeSpan _recentLinkAge = TimeSpan.FromDays(1);
-    private static readonly TimeSpan _shortestAnswer = TimeSpan.FromSeconds(2);
+
+    // Longer than the sending can take. Otherwise a slow email service would show who has an account, because only a
+    // known address gets an email. The second on top is for the database.
+    private static readonly TimeSpan _shortestAnswer = ResendEmailSender.LongestTime + TimeSpan.FromSeconds(1);
+
     private static readonly TimeSpan _unconfirmedLifetime = TimeSpan.FromDays(7);
 
     /// <summary>Sends a link for a new password, if the address has an account.</summary>
@@ -31,15 +35,8 @@ internal sealed class PasswordLinkService(
     internal Task<LinkRequestStatus> SendPasswordLinkAsync(string email, CancellationToken cancellationToken) =>
         responsePacer.RunAsync(_shortestAnswer, async () =>
         {
-            if (await IsPausedAsync(EmailKind.PasswordLink, cancellationToken))
-            {
-                return LinkRequestStatus.EmailPaused;
-            }
-
             Account? account = await userManager.FindByEmailAsync(email);
-            return account is null
-                ? LinkRequestStatus.Accepted
-                : await SendAsync(account, EmailKind.PasswordLink, cancellationToken);
+            return await SendAsync(account, EmailKind.PasswordLink, cancellationToken);
         });
 
     /// <summary>Makes an account if the address has none, and sends a link to choose its password.</summary>
@@ -49,9 +46,10 @@ internal sealed class PasswordLinkService(
     internal Task<LinkRequestStatus> SendSignUpLinkAsync(string email, CancellationToken cancellationToken) =>
         responsePacer.RunAsync(_shortestAnswer, async () =>
         {
-            if (await IsPausedAsync(EmailKind.SignUpLink, cancellationToken))
+            // Asked before the account is made, so that a paused sign-up leaves no account behind.
+            if (await emailSendRepository.IsDailyLimitReachedAsync(EmailKind.SignUpLink, cancellationToken))
             {
-                return LinkRequestStatus.EmailPaused;
+                return PauseEmails(EmailKind.SignUpLink);
             }
 
             await CleanUpAsync(cancellationToken);
@@ -124,29 +122,25 @@ internal sealed class PasswordLinkService(
             ?? throw new InvalidOperationException("The address was taken, and then its account was gone.");
     }
 
-    private async Task<bool> IsPausedAsync(EmailKind kind, CancellationToken cancellationToken)
+    private LinkRequestStatus PauseEmails(EmailKind kind)
     {
-        bool isPaused = await emailSendRepository.IsDailyLimitReachedAsync(kind, cancellationToken);
-        if (isPaused)
-        {
-            logger.EmailsUsedUp(kind.ToString());
-        }
-
-        return isPaused;
+        logger.EmailsUsedUp(kind.ToString());
+        return LinkRequestStatus.EmailPaused;
     }
 
     private async Task<LinkRequestStatus> SendAsync(
-        Account account, EmailKind kind, CancellationToken cancellationToken)
+        Account? account, EmailKind kind, CancellationToken cancellationToken)
     {
-        EmailPermission permission = await emailSendRepository.RequestAsync(account.Id, kind, cancellationToken);
+        EmailPermission permission =
+            await emailSendRepository.RequestLinkAsync(account?.Id, kind, cancellationToken);
         if (permission == EmailPermission.DailyLimitReached)
         {
-            return LinkRequestStatus.EmailPaused;
+            return PauseEmails(kind);
         }
 
-        if (permission == EmailPermission.Granted)
+        if (account is not null && permission == EmailPermission.Granted)
         {
-            await emailSender.SendAsync(await WriteEmailAsync(account, kind), cancellationToken);
+            await emailSender.SendAsync(await WriteEmailAsync(account, kind));
         }
 
         return LinkRequestStatus.Accepted;

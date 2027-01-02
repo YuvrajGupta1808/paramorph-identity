@@ -6,11 +6,11 @@ using System.Text.Json;
 
 namespace Paramorph.Identity.IntegrationTests.Setup;
 
-/// <summary>Behaves like the app in one browser: it keeps cookies and sends the CSRF token.</summary>
+/// <summary>Behaves like the app in one browser: it keeps cookies and sends the anti-forgery token.</summary>
 internal sealed class TestBrowser : IDisposable
 {
     internal const string AddressHeader = "X-Test-Address";
-    internal const string CsrfHeader = "X-CSRF-TOKEN";
+    private const string AntiForgeryHeader = "X-Anti-Forgery-Token";
     internal const string SessionCookie = "__Host-paramorph-session";
 
     private static readonly Uri _apiUrl = new("https://api.example.invalid");
@@ -45,19 +45,19 @@ internal sealed class TestBrowser : IDisposable
         return account.ValueKind == JsonValueKind.Null ? null : account.GetProperty("email").GetString();
     }
 
-    internal async Task<string> ReadCsrfTokenAsync() =>
-        (await ReadStateAsync()).GetProperty("csrfToken").GetString()!;
+    internal async Task<string> ReadAntiForgeryTokenAsync() =>
+        (await ReadStateAsync()).GetProperty("antiForgeryToken").GetString()!;
 
     internal Task<HttpResponseMessage> GetAsync(string path) => _client.GetAsync(new Uri(path, UriKind.Relative));
 
     internal async Task<HttpResponseMessage> DeleteAsync(string path) =>
-        await SendAsync(HttpMethod.Delete, path, body: null, await ReadCsrfTokenAsync());
+        await SendAsync(HttpMethod.Delete, path, body: null, await ReadAntiForgeryTokenAsync());
 
     internal async Task<HttpResponseMessage> PostAsync(string path, object body) =>
-        await SendAsync(HttpMethod.Post, path, body, await ReadCsrfTokenAsync());
+        await SendAsync(HttpMethod.Post, path, body, await ReadAntiForgeryTokenAsync());
 
     internal async Task<HttpResponseMessage> SendAsync(
-        HttpMethod method, string path, object? body, string? csrfToken, string? origin = TestServerHost.AppOrigin)
+        HttpMethod method, string path, object? body, string? antiForgeryToken, string? origin = TestServerHost.AppOrigin)
     {
         using HttpRequestMessage request = new(method, new Uri(path, UriKind.Relative));
         if (body is not null)
@@ -65,9 +65,9 @@ internal sealed class TestBrowser : IDisposable
             request.Content = JsonContent.Create(body);
         }
 
-        if (csrfToken is not null)
+        if (antiForgeryToken is not null)
         {
-            request.Headers.Add(CsrfHeader, csrfToken);
+            request.Headers.Add(AntiForgeryHeader, antiForgeryToken);
         }
 
         if (origin is not null)
