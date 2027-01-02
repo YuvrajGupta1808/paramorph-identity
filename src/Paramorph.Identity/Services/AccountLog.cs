@@ -1,0 +1,31 @@
+using Microsoft.Extensions.Logging;
+
+namespace Paramorph.Identity.Services;
+
+/// <summary>What is written to the log. It holds account IDs, and never an address, a password or a token.</summary>
+internal static partial class AccountLog
+{
+    [LoggerMessage(LogLevel.Error, "The email for account {AccountId} could not be sent: {Reason}")]
+    internal static partial void EmailFailed(this ILogger logger, Guid accountId, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "The emails of the kind {EmailKind} are used up for the day")]
+    internal static partial void EmailsUsedUp(this ILogger logger, string emailKind);
+
+    [LoggerMessage(LogLevel.Information, "The email for account {AccountId} is in the file {Path}")]
+    internal static partial void EmailWritten(this ILogger logger, Guid accountId, string path);
+
+    [LoggerMessage(LogLevel.Information, "Account {AccountId} chose a new password")]
+    internal static partial void PasswordSet(this ILogger logger, Guid accountId);
+
+    [LoggerMessage(LogLevel.Warning, "Account {AccountId} is paused after too many wrong passwords")]
+    internal static partial void PasswordSignInPaused(this ILogger logger, Guid accountId);
+
+    [LoggerMessage(LogLevel.Information, "Account {AccountId} signed in")]
+    internal static partial void SignedIn(this ILogger logger, Guid accountId);
+
+    [LoggerMessage(LogLevel.Information, "Account {AccountId} signed out everywhere")]
+    internal static partial void SignedOutEverywhere(this ILogger logger, Guid accountId);
+
+    [LoggerMessage(LogLevel.Information, "A sign-in to account {AccountId} failed: {Reason}")]
+    internal static partial void SignInFailed(this ILogger logger, Guid accountId, string reason);
+}
